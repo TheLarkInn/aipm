@@ -249,4 +249,14 @@ mod tests {
             .and_then(|a| a.metadata.description.as_deref())
             .is_some_and(|d| d.contains("3 LSP server(s)")));
     }
+
+    #[test]
+    fn unreadable_lsp_json_returns_io_error() {
+        let mut fs = MockFs::new();
+        fs.exists.insert(PathBuf::from("/project/.github/lsp.json"));
+
+        let detector = CopilotLspDetector;
+        let result = detector.detect(Path::new("/project/.github"), &fs);
+        assert!(matches!(result, Err(Error::Io(_))));
+    }
 }
