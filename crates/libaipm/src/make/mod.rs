@@ -1253,4 +1253,42 @@ mod tests {
             "must not emit PluginRegistered when plugin was already registered"
         );
     }
+
+    /// Fs whose `create_dir_all` always fails, to cover the error path of step 3.
+    struct FailingDirFs(MockFs);
+
+    impl crate::fs::Fs for FailingDirFs {
+        fn exists(&self, path: &Path) -> bool {
+            self.0.exists(path)
+        }
+
+        fn create_dir_all(&self, _: &Path) -> std::io::Result<()> {
+            Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied"))
+        }
+
+        fn write_file(&self, path: &Path, content: &[u8]) -> std::io::Result<()> {
+            self.0.write_file(path, content)
+        }
+
+        fn read_to_string(&self, path: &Path) -> std::io::Result<String> {
+            self.0.read_to_string(path)
+        }
+
+        fn read_dir(&self, path: &Path) -> std::io::Result<Vec<crate::fs::DirEntry>> {
+            self.0.read_dir(path)
+        }
+    }
+
+    #[test]
+    fn make_plugin_propagates_create_dir_error() {
+        let fs = FailingDirFs(MockFs::new());
+        let opts = PluginOpts {
+            marketplace_dir: Path::new("/project/.ai"),
+            name: "failing",
+            engine: "claude",
+            features: &[Feature::Skill],
+        };
+
+        assert!(matches!(plugin(&opts, &fs), Err(Error::Io(_))));
+    }
 }
