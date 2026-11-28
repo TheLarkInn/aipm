@@ -252,6 +252,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn scoped_name_with_empty_or_invalid_segments_rejected() {
+        assert!(!is_valid_name_strict("@/pkg"));
+        assert!(!is_valid_name_strict("@scope/"));
+        assert!(!is_valid_name_strict("@-bad/pkg"));
+        assert!(!is_valid_name_strict("@scope/-bad"));
+        assert!(!is_valid_name_strict("@noslash"));
+    }
+
+    #[test]
     fn valid_simple_name() {
         assert!(is_valid_name_strict("my-plugin"));
         assert!(is_valid_name_strict("plugin123"));
