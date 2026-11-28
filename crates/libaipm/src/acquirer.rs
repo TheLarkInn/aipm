@@ -614,6 +614,36 @@ mod tests {
         assert!(result.is_err());
     }
 
+    /// Covers the full success path of `acquire_local`: a valid plugin that
+    /// lives under the CWD is copied into the destination and validated.
+    #[test]
+    fn acquire_local_copies_valid_plugin_from_cwd() {
+        let Ok(src_root) = tempfile::tempdir_in(".") else {
+            return;
+        };
+        let plugin = make_local_plugin_in(src_root.path(), "cwd-plugin");
+        let name = src_root.path().file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+        let rel = format!("{name}/cwd-plugin");
+        let dest_root = make_temp();
+
+        let path = ValidatedPath::new(&rel).unwrap_or_else(|_| std::process::abort());
+        let result = acquire_local(&path, dest_root.path(), Engine::Claude);
+
+        assert!(plugin.exists());
+        let dest = result.unwrap_or_else(|_| std::process::abort());
+        assert_eq!(dest, dest_root.path().join("cwd-plugin"));
+        assert!(dest.join(".claude-plugin/plugin.json").exists());
+        assert!(dest.join("README.md").exists());
+    }
+
+    fn make_local_plugin_in(root: &Path, name: &str) -> PathBuf {
+        let dir = root.join(name);
+        std::fs::create_dir_all(dir.join(".claude-plugin")).unwrap_or_else(|_| {});
+        std::fs::write(dir.join(".claude-plugin/plugin.json"), "{}").unwrap_or_else(|_| {});
+        std::fs::write(dir.join("README.md"), "hello").unwrap_or_else(|_| {});
+        dir
+    }
+
     /// Covers the `acquire_local` path where the source path exists on disk but
     /// is a regular file rather than a directory (False at "not found" check,
     /// True at "not a dir" check).
