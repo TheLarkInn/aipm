@@ -627,6 +627,17 @@ mod tests {
         assert!(result.is_err());
     }
 
+    /// Covers the copy/count/validate path of `acquire_local` itself: a real
+    /// directory is copied, then fails plugin validation (no manifest).
+    #[test]
+    fn acquire_local_existing_dir_without_manifest_fails_validation() {
+        let temp = make_temp();
+        let path = ValidatedPath::new("src/make").unwrap_or_else(|_| std::process::abort());
+        let result = acquire_local(&path, temp.path(), Engine::Claude);
+        assert!(result.is_err(), "expected validation error, got: {result:?}");
+        assert!(temp.path().join("make").exists());
+    }
+
     /// Helper: acquire from an explicit source path (bypasses `ValidatedPath`
     /// CWD-relative resolution which doesn't work in temp dirs).
     fn acquire_local_from(
