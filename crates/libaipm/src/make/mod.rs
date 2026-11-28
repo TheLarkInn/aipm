@@ -1253,4 +1253,71 @@ mod tests {
             "must not emit PluginRegistered when plugin was already registered"
         );
     }
+
+    /// Fs wrapper that fails the nth `create_dir_all` or `write_file` call.
+    struct FailNthFs {
+        inner: MockFs,
+        fail_dir_at: Option<usize>,
+        fail_write_at: Option<usize>,
+        dir_calls: std::sync::atomic::AtomicUsize,
+        write_calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl crate::fs::Fs for FailNthFs {
+        fn exists(&self, path: &Path) -> bool {
+            self.inner.exists(path)
+        }
+
+        fn create_dir_all(&self, path: &Path) -> std::io::Result<()> {
+            let n = self.dir_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if self.fail_dir_at == Some(n) {
+                return Err(std::io::Error::other("injected dir failure"));
+            }
+            self.inner.create_dir_all(path)
+        }
+
+        fn write_file(&self, path: &Path, content: &[u8]) -> std::io::Result<()> {
+            let n = self.write_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if self.fail_write_at == Some(n) {
+                return Err(std::io::Error::other("injected write failure"));
+            }
+            self.inner.write_file(path, content)
+        }
+
+        fn read_to_string(&self, path: &Path) -> std::io::Result<String> {
+            self.inner.read_to_string(path)
+        }
+
+        fn read_dir(&self, path: &Path) -> std::io::Result<Vec<crate::fs::DirEntry>> {
+            self.inner.read_dir(path)
+        }
+    }
+
+    #[test]
+    fn make_plugin_propagates_fs_errors() {
+        let marketplace_dir = Path::new("/project/.ai");
+        let features = [Feature::Skill];
+        for (fail_dir_at, fail_write_at) in
+            [(Some(0), None), (Some(1), None), (Some(2), None), (None, Some(0)), (None, Some(1))]
+        {
+            let fs = FailNthFs {
+                inner: MockFs::new(),
+                fail_dir_at,
+                fail_write_at,
+                dir_calls: std::sync::atomic::AtomicUsize::new(0),
+                write_calls: std::sync::atomic::AtomicUsize::new(0),
+            };
+            seed_marketplace(&fs.inner, marketplace_dir);
+            let opts = PluginOpts {
+                marketplace_dir,
+                name: "fail-plugin",
+                engine: "claude",
+                features: &features,
+            };
+            assert!(
+                plugin(&opts, &fs).is_err(),
+                "expected error for dir={fail_dir_at:?} write={fail_write_at:?}"
+            );
+        }
+    }
 }
