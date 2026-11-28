@@ -819,6 +819,22 @@ mod tests {
     }
 
     #[test]
+    fn put_overwrite_tolerates_missing_old_entry_dir() {
+        let (temp, cache) = test_cache(Policy::Auto);
+        let src = create_source_plugin(&temp);
+        let _ = cache.put("spec", &src, None);
+
+        let index = cache.read_index().unwrap_or_default();
+        if let Some(entry) = index.entries.get("spec") {
+            let _ = std::fs::remove_dir_all(cache.entries_dir().join(&entry.dir_name));
+        }
+
+        let result = cache.put("spec", &src, None);
+        assert!(result.is_ok(), "overwriting an entry whose old dir vanished must succeed");
+        assert!(result.is_ok_and(|p| p.exists()));
+    }
+
+    #[test]
     fn set_entry_ttl_updates_stored_ttl() {
         let (temp, cache) = test_cache(Policy::Auto);
         let src = create_source_plugin(&temp);
