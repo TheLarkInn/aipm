@@ -354,6 +354,24 @@ mod tests {
         let _ = path; // satisfy unused warning
     }
 
+    /// Covers the success path of `acquire_local` (copy, file-count check,
+    /// validation, `Ok(dest)`). The source is a temp dir created under the
+    /// process cwd so a relative `ValidatedPath` resolves to it.
+    #[test]
+    fn acquire_local_success_with_relative_path() {
+        let Ok(src) = tempfile::tempdir_in(".") else { return };
+        std::fs::create_dir_all(src.path().join(".claude-plugin")).unwrap_or_else(|_| {});
+        std::fs::write(src.path().join(".claude-plugin/plugin.json"), "{}").unwrap_or_else(|_| {});
+        let Some(name) = src.path().file_name().and_then(|n| n.to_str()) else { return };
+        let Ok(path) = ValidatedPath::new(name) else { return };
+
+        let dest_temp = make_temp();
+        let result = acquire_local(&path, dest_temp.path(), Engine::Claude);
+        assert!(result.is_ok(), "expected Ok, got: {result:?}");
+        let dest = result.unwrap_or_else(|_| PathBuf::new());
+        assert!(dest.join(".claude-plugin/plugin.json").exists());
+    }
+
     #[test]
     fn acquire_local_not_found() {
         let temp = make_temp();
