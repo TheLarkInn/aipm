@@ -1253,4 +1253,35 @@ mod tests {
             "must not emit PluginRegistered when plugin was already registered"
         );
     }
+
+    /// `create_dir_all` failures must propagate out of `plugin`.
+    #[test]
+    fn make_plugin_propagates_create_dir_error() {
+        struct FailDirFs;
+        impl crate::fs::Fs for FailDirFs {
+            fn exists(&self, _: &Path) -> bool {
+                false
+            }
+            fn create_dir_all(&self, _: &Path) -> std::io::Result<()> {
+                Err(std::io::Error::other("denied"))
+            }
+            fn write_file(&self, _: &Path, _: &[u8]) -> std::io::Result<()> {
+                Ok(())
+            }
+            fn read_to_string(&self, _: &Path) -> std::io::Result<String> {
+                Ok(String::new())
+            }
+            fn read_dir(&self, _: &Path) -> std::io::Result<Vec<crate::fs::DirEntry>> {
+                Ok(Vec::new())
+            }
+        }
+
+        let opts = PluginOpts {
+            marketplace_dir: Path::new("/project/.ai"),
+            name: "x",
+            engine: "claude",
+            features: &[Feature::Skill],
+        };
+        assert!(plugin(&opts, &FailDirFs).is_err());
+    }
 }
