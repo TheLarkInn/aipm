@@ -150,6 +150,11 @@ mod tests {
     }
 
     #[test]
+    fn agent_detector_name() {
+        assert_eq!(AgentDetector.name(), "agent");
+    }
+
+    #[test]
     fn detect_agent_no_agents_dir() {
         let fs = MockFs::new();
         let detector = AgentDetector;
