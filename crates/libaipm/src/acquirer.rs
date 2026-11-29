@@ -614,6 +614,28 @@ mod tests {
         assert!(result.is_err());
     }
 
+    /// Covers the successful end-to-end path of `acquire_local`: a valid plugin
+    /// directory (relative to the CWD) is copied and validated.
+    #[test]
+    fn acquire_local_valid_relative_plugin_succeeds() {
+        let src_root = tempfile::tempdir_in(".").unwrap_or_else(|_| std::process::abort());
+        let _ = make_local_plugin(&src_root, "plug");
+        let rel = src_root
+            .path()
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| format!("{n}/plug"))
+            .unwrap_or_default();
+        let path = ValidatedPath::new(&rel).unwrap_or_else(|_| std::process::abort());
+
+        let dest_root = make_temp();
+        let result = acquire_local(&path, dest_root.path(), Engine::Claude);
+        assert!(
+            matches!(&result, Ok(p) if p.join("README.md").exists()),
+            "expected successful acquisition, got: {result:?}"
+        );
+    }
+
     /// Covers the `acquire_local` path where the source path exists on disk but
     /// is a regular file rather than a directory (False at "not found" check,
     /// True at "not a dir" check).
