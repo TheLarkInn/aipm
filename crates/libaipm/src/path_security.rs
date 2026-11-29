@@ -137,6 +137,13 @@ mod tests {
     }
 
     #[test]
+    fn validate_path_embedded_double_dot_rejected() {
+        // `foo..bar` is a single Normal component, so only the raw-string check catches it.
+        let result = validate_plugin_path("foo..bar");
+        assert!(matches!(result, Err(PathValidationError::PathTraversal)));
+    }
+
+    #[test]
     fn validate_absolute_path_unix() {
         let result = validate_plugin_path("/etc/passwd");
         assert!(matches!(result, Err(PathValidationError::AbsolutePath)));
