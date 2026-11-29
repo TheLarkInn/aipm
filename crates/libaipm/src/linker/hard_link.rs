@@ -103,6 +103,28 @@ mod tests {
     }
 
     #[test]
+    fn assemble_missing_store_hash_returns_io_error() {
+        let (tmp, store, _) = make_store_and_package();
+        let target = tmp.path().join("links").join("my-pkg");
+
+        let mut bad = BTreeMap::new();
+        bad.insert(PathBuf::from("missing.md"), "0".repeat(64));
+
+        let result = assemble(&store, &bad, &target);
+        assert!(matches!(result, Err(Error::Io { .. })), "expected Io error: {result:?}");
+    }
+
+    #[test]
+    fn assemble_target_is_file_returns_io_error() {
+        let (tmp, store, file_hashes) = make_store_and_package();
+        let blocker = tmp.path().join("blocker");
+        std::fs::write(&blocker, "x").expect("write blocker");
+        // Target is a file, so remove_dir_all fails.
+        let result = assemble(&store, &file_hashes, &blocker);
+        assert!(matches!(result, Err(Error::Io { .. })), "expected Io error: {result:?}");
+    }
+
+    #[test]
     fn assemble_cleans_existing_directory() {
         let (tmp, store, file_hashes) = make_store_and_package();
         let target = tmp.path().join("links").join("my-pkg");
