@@ -258,6 +258,17 @@ mod tests {
     }
 
     #[test]
+    fn store_file_fails_when_store_root_is_a_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let blocker = tmp.path().join("blocker");
+        std::fs::write(&blocker, b"not a dir").unwrap();
+        let store = Store::new(blocker);
+
+        let result = store.store_file(b"content");
+        assert!(matches!(result, Err(Error::Io { .. })));
+    }
+
+    #[test]
     fn store_and_retrieve_file() {
         let (_tmp, store) = make_store();
         let content = b"hello world";
