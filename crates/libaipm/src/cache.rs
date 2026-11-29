@@ -911,6 +911,20 @@ mod tests {
     }
 
     #[test]
+    fn put_overwrite_when_old_dir_already_removed() {
+        let temp = make_temp();
+        let cache = Cache::with_root(temp.path().join("cache"), Policy::Auto);
+        let src = create_source_plugin(&temp);
+
+        let first = cache.put("spec", &src, None).unwrap_or_else(|_| PathBuf::new());
+        assert!(std::fs::remove_dir_all(&first).is_ok());
+
+        let second = cache.put("spec", &src, None);
+        assert!(second.is_ok());
+        assert!(second.is_ok_and(|p| p != first && p.exists()));
+    }
+
+    #[test]
     fn mark_installed_nonexistent_is_noop() {
         let (_temp, cache) = test_cache(Policy::Auto);
         let _ = cache.ensure_dirs();
