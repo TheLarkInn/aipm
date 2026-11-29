@@ -1137,4 +1137,17 @@ mod tests {
 
         assert!(result.is_ok(), "gc must succeed even when entries dir is unreadable");
     }
+
+    #[test]
+    fn read_index_returns_io_error_when_index_is_unreadable() {
+        // Covers the `read_to_string` error branch in read_index(): the index path exists
+        // but is a directory, so reading it as a string fails.
+        let (_temp, cache) = test_cache(Policy::Auto);
+        assert!(cache.ensure_dirs().is_ok());
+        assert!(std::fs::create_dir_all(cache.index_path()).is_ok());
+
+        let result = cache.read_index();
+
+        assert!(matches!(result, Err(Error::Io { .. })), "expected Error::Io, got {result:?}");
+    }
 }
