@@ -186,4 +186,21 @@ mod tests {
         let result = assemble(&store, &file_hashes, &target);
         assert!(result.is_err(), "assemble to '/' should fail, got: {result:?}");
     }
+
+    #[test]
+    fn assemble_target_dir_creation_failure_returns_io_error() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let store = store::Store::new(tmp.path().join("store"));
+
+        // A regular file where a parent directory is needed makes create_dir_all fail.
+        let blocker = tmp.path().join("blocker");
+        std::fs::write(&blocker, "x").expect("write blocker");
+        let target = blocker.join("pkg");
+
+        let result = assemble(&store, &BTreeMap::new(), &target);
+        assert!(
+            matches!(&result, Err(Error::Io { path, .. }) if *path == target),
+            "expected Io error for target dir, got: {result:?}"
+        );
+    }
 }
