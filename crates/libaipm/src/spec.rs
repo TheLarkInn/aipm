@@ -899,6 +899,54 @@ mod tests {
         assert_eq!(original, deserialized);
     }
 
+    /// Writer that fails once more than `limit` bytes have been written.
+    struct LimitedWriter {
+        limit: usize,
+        written: usize,
+    }
+
+    impl std::fmt::Write for LimitedWriter {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.written += s.len();
+            if self.written > self.limit {
+                Err(std::fmt::Error)
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    fn assert_display_propagates_errors(value: &dyn std::fmt::Display) {
+        let full = value.to_string();
+        for limit in 0..full.len() {
+            let mut w = LimitedWriter { limit, written: 0 };
+            let result = std::fmt::write(&mut w, format_args!("{value}"));
+            assert!(result.is_err(), "expected error at limit {limit}");
+        }
+    }
+
+    #[test]
+    fn git_source_display_propagates_write_errors() {
+        let source = GitSource {
+            url: "https://example.com/repo.git".to_string(),
+            path: ValidatedPath::new("plugins/foo").ok(),
+            git_ref: Some("main".to_string()),
+        };
+        assert_display_propagates_errors(&source);
+    }
+
+    #[test]
+    fn marketplace_source_display_propagates_write_errors() {
+        let source = MarketplaceSource {
+            plugin_name: "plug".to_string(),
+            market_location: MarketLocation::GitUrl {
+                url: "https://example.com/m.git".to_string(),
+            },
+            git_ref: Some("v1".to_string()),
+        };
+        assert_display_propagates_errors(&source);
+    }
+
     // ---- Duplicate folder name detection ----
 
     #[test]
