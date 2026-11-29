@@ -1020,6 +1020,13 @@ mod tests {
     }
 
     #[test]
+    fn mark_installed_unknown_key_is_noop() {
+        // Covers the `if let Some(entry)` None branch in mark_installed().
+        let (_temp, cache) = test_cache(Policy::Auto);
+        assert!(cache.mark_installed("missing-spec", true).is_ok());
+    }
+
+    #[test]
     fn put_handles_already_removed_old_entry_dir() {
         // Covers the `if old_dir.exists()` False branch in put():
         // Store a first entry, then manually remove its directory to simulate
