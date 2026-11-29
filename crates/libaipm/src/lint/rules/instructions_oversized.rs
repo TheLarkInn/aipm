@@ -279,6 +279,14 @@ mod tests {
     }
 
     #[test]
+    fn unreadable_file_yields_no_findings() {
+        let fs = MockFs::new();
+        let result = make_rule().check_file(Path::new("missing/CLAUDE.md"), &fs);
+        assert!(result.is_ok());
+        assert!(result.ok().unwrap_or_default().is_empty());
+    }
+
+    #[test]
     fn source_type_project_for_root_file() {
         let content = lines(DEFAULT_MAX_LINES + 1);
         let mut fs = MockFs::new();
