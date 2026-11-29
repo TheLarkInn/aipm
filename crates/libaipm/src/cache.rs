@@ -984,6 +984,20 @@ mod tests {
     }
 
     #[test]
+    fn put_replacing_entry_whose_old_dir_is_missing_succeeds() {
+        let temp = make_temp();
+        let cache = Cache::with_root(temp.path().join("cache"), Policy::Auto);
+        let src = create_source_plugin(&temp);
+
+        let first = cache.put("spec", &src, None).unwrap_or_else(|_| PathBuf::new());
+        let _ = std::fs::remove_dir_all(&first);
+
+        let second = cache.put("spec", &src, None);
+        assert!(second.is_ok());
+        assert!(second.is_ok_and(|p| p.exists()));
+    }
+
+    #[test]
     fn get_with_empty_index_file_returns_none() {
         // Covers the `content.is_empty()` True branch in read_index():
         // when the index file exists but is empty, treat it as a fresh cache.
