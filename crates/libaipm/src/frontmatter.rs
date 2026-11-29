@@ -221,6 +221,16 @@ mod tests {
     }
 
     #[test]
+    fn parse_empty_value_followed_by_another_key() {
+        let content = "---\nname:\ndescription: Deploy\n---\nbody";
+        let fm = parse(content).ok().and_then(|o| o);
+        let name = fm.as_ref().and_then(|f| f.fields.get("name")).map(String::as_str);
+        let desc = fm.as_ref().and_then(|f| f.fields.get("description")).map(String::as_str);
+        assert_eq!(name, Some(""));
+        assert_eq!(desc, Some("Deploy"));
+    }
+
+    #[test]
     fn parse_no_frontmatter() {
         let content = "just plain text";
         let result = parse(content);
