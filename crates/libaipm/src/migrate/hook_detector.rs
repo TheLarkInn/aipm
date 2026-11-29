@@ -425,6 +425,13 @@ mod tests {
     }
 
     #[test]
+    fn has_windows_drive_prefix_rejects_colon_without_separator() {
+        // Drive letter and colon present, but the third byte is neither '\\' nor '/'.
+        assert!(!has_windows_drive_prefix("C:x"));
+        assert!(!has_windows_drive_prefix("C:file.sh"));
+    }
+
+    #[test]
     fn collect_command_scripts_with_missing_command_field() {
         // A hook object with type=command but no "command" key should not produce any
         // script reference — exercises the None branch of map.get("command").
