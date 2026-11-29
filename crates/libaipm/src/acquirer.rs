@@ -627,6 +627,29 @@ mod tests {
         assert!(result.is_err());
     }
 
+    /// Covers the success path of `acquire_local`: a valid plugin directory
+    /// (relative to the CWD) is copied and validated, returning `Ok(dest)`.
+    #[test]
+    fn acquire_local_valid_relative_plugin_succeeds() {
+        let Ok(src_root) = tempfile::tempdir_in(".") else { return };
+        let Some(name) = src_root.path().file_name().and_then(|n| n.to_str()).map(String::from)
+        else {
+            return;
+        };
+        let plugin = src_root.path();
+        std::fs::create_dir_all(plugin.join(".claude-plugin")).unwrap_or_else(|_| {});
+        std::fs::write(plugin.join(".claude-plugin/plugin.json"), "{}").unwrap_or_else(|_| {});
+        std::fs::write(plugin.join("README.md"), "hello").unwrap_or_else(|_| {});
+
+        let dest_temp = make_temp();
+        let path = ValidatedPath::new(&name).unwrap_or_else(|_| std::process::abort());
+        let result = acquire_local(&path, dest_temp.path(), Engine::Claude);
+        assert!(result.is_ok());
+        let dest = result.unwrap_or_else(|_| PathBuf::new());
+        assert_eq!(dest, dest_temp.path().join(&name));
+        assert!(dest.join("README.md").exists());
+    }
+
     /// Helper: acquire from an explicit source path (bypasses `ValidatedPath`
     /// CWD-relative resolution which doesn't work in temp dirs).
     fn acquire_local_from(
