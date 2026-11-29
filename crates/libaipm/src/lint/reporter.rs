@@ -2016,6 +2016,20 @@ mod tests {
     }
 
     #[test]
+    fn ci_github_reporter_error_severity_newline_in_file_path_single_command() {
+        let mut outcome = ci_github_diag_for_path(PathBuf::from(".ai/p\nbar/SKILL.md"));
+        for d in &mut outcome.diagnostics {
+            d.severity = Severity::Error;
+        }
+        outcome.error_count = 1;
+        outcome.warning_count = 0;
+        let output = render_ci_github(&outcome);
+        let cmd_lines = output.lines().filter(|l| l.starts_with("::error ")).count();
+        assert_eq!(cmd_lines, 1);
+        assert_eq!(output.lines().filter(|l| l.starts_with("::warning ")).count(), 0);
+    }
+
+    #[test]
     fn ci_github_reporter_no_injected_command_via_newline() {
         // Issue-#793-style PoC payload: a path containing a newline
         // followed by a fake `::error` line. The encoded form keeps it as
