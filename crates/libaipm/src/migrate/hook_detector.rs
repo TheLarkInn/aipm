@@ -435,6 +435,25 @@ mod tests {
     }
 
     #[test]
+    fn collect_command_scripts_with_non_string_command_field() {
+        // A "command" value that is not a string must be ignored rather than extracted.
+        let value = serde_json::json!({"type": "command", "command": 42});
+        let mut scripts = Vec::new();
+        collect_command_scripts(&value, Path::new("/project"), &mut scripts);
+        assert!(scripts.is_empty());
+    }
+
+    #[test]
+    fn collect_command_scripts_with_blank_command_string() {
+        // A whitespace-only command has no first token, so the trimmed fallback is used
+        // and nothing is extracted.
+        let value = serde_json::json!({"type": "command", "command": "   "});
+        let mut scripts = Vec::new();
+        collect_command_scripts(&value, Path::new("/project"), &mut scripts);
+        assert!(scripts.is_empty());
+    }
+
+    #[test]
     fn is_relative_script_windows_backslash_path_is_relative() {
         // A Windows-style relative path using backslashes and no drive prefix should
         // be detected as a relative script — exercises the path.contains('\\') branch.
