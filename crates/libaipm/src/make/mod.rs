@@ -1253,4 +1253,17 @@ mod tests {
             "must not emit PluginRegistered when plugin was already registered"
         );
     }
+
+    #[test]
+    fn marketplace_helpers_fall_back_on_missing_or_invalid_json() {
+        let fs = MockFs::new();
+        let missing = Path::new("/project/.ai/.claude-plugin/missing.json");
+        assert!(!is_plugin_registered(&fs, missing, "x"));
+        assert_eq!(read_marketplace_name(&fs, missing), "local-repo-plugins");
+
+        let invalid = Path::new("/project/.ai/.claude-plugin/invalid.json");
+        fs.seed(invalid, b"not json");
+        assert!(!is_plugin_registered(&fs, invalid, "x"));
+        assert_eq!(read_marketplace_name(&fs, invalid), "local-repo-plugins");
+    }
 }
