@@ -324,6 +324,13 @@ mod tests {
     }
 
     #[test]
+    fn command_handler_with_non_string_command_is_ignored() {
+        let value = serde_json::json!({ "type": "command", "command": 42 });
+        let scripts = extract_hook_script_references(&value, Path::new("/project"));
+        assert!(scripts.is_empty());
+    }
+
+    #[test]
     fn detect_nested_script_in_array_handler() {
         let mut fs = MockFs::new();
         fs.exists.insert(PathBuf::from("/project/.claude/settings.json"));
