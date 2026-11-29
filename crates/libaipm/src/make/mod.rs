@@ -1057,6 +1057,23 @@ mod tests {
     }
 
     #[test]
+    fn make_plugin_missing_marketplace_json_returns_error() {
+        // Covers the `?` error path after `marketplace::register` in
+        // `register_in_marketplace`: marketplace.json is not seeded, so reading fails.
+        let fs = MockFs::new();
+        let marketplace_dir = Path::new("/project/.ai");
+
+        let opts = PluginOpts {
+            marketplace_dir,
+            name: "orphan-plugin",
+            engine: "claude",
+            features: &[Feature::Skill],
+        };
+
+        assert!(plugin(&opts, &fs).is_err());
+    }
+
+    #[test]
     fn make_plugin_both_engine_updates_settings() {
         // Covers the `opts.engine == "both"` branch: the first condition
         // (`opts.engine == "claude"`) is false but the second (`opts.engine == "both"`)
