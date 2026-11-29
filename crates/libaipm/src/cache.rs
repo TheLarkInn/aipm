@@ -1137,4 +1137,17 @@ mod tests {
 
         assert!(result.is_ok(), "gc must succeed even when entries dir is unreadable");
     }
+
+    #[test]
+    fn put_fails_when_cache_root_is_a_file() {
+        let temp = make_temp();
+        let root = temp.path().join("cache");
+        std::fs::write(&root, "not a directory").unwrap_or_else(|_| {});
+        let cache = Cache::with_root(root, Policy::Auto);
+        let src = create_source_plugin(&temp);
+
+        let result = cache.put("github:owner/repo:plugin@main", &src, None);
+
+        assert!(matches!(result, Err(Error::Io { .. })));
+    }
 }
