@@ -464,6 +464,34 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn copy_dir_recursive_unreadable_subdir_propagates_error() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = make_temp();
+        let src = temp.path().join("src");
+        let sub = src.join("locked");
+        std::fs::create_dir_all(&sub).unwrap_or_else(|_| {});
+        std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o000))
+            .unwrap_or_else(|_| {});
+
+        let dst = temp.path().join("dst");
+        std::fs::create_dir_all(&dst).unwrap_or_else(|_| {});
+
+        let readable = std::fs::read_dir(&sub).is_ok();
+        let result = copy_dir_recursive(&src, &dst);
+
+        // Restore permissions so the temp dir can be cleaned up.
+        std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o755))
+            .unwrap_or_else(|_| {});
+
+        // Privileged users (e.g. root) can still read the directory.
+        if !readable {
+            assert!(matches!(result, Err(Error::Io { .. })));
+        }
+    }
+
+    #[test]
     fn source_redirect_parses_from_aipm_toml() {
         let temp = make_temp();
         let dir = temp.path().join("stub-plugin");
