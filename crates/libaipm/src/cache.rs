@@ -1137,4 +1137,16 @@ mod tests {
 
         assert!(result.is_ok(), "gc must succeed even when entries dir is unreadable");
     }
+
+    #[test]
+    fn with_index_rejects_corrupt_index_file() {
+        // Covers the IndexParse error path inside with_index() (via put()).
+        let (temp, cache) = test_cache(Policy::Auto);
+        let src = create_source_plugin(&temp);
+        std::fs::create_dir_all(cache.entries_dir()).unwrap();
+        std::fs::write(cache.index_path(), "{ not valid json").unwrap();
+
+        let result = cache.put("corrupt-index-spec", &src, None);
+        assert!(matches!(result, Err(Error::IndexParse { .. })));
+    }
 }
