@@ -919,6 +919,23 @@ mod tests {
     }
 
     #[test]
+    fn with_index_empty_index_file_uses_default() {
+        let (_temp, cache) = test_cache(Policy::Auto);
+        let _ = cache.ensure_dirs();
+        assert!(std::fs::write(cache.index_path(), "").is_ok());
+        assert!(cache.mark_installed("anything", true).is_ok());
+    }
+
+    #[test]
+    fn with_index_corrupt_index_returns_parse_error() {
+        let (_temp, cache) = test_cache(Policy::Auto);
+        let _ = cache.ensure_dirs();
+        assert!(std::fs::write(cache.index_path(), "{not json").is_ok());
+        let result = cache.mark_installed("anything", true);
+        assert!(matches!(result, Err(Error::IndexParse { .. })));
+    }
+
+    #[test]
     fn set_entry_ttl_nonexistent_is_noop() {
         let (_temp, cache) = test_cache(Policy::Auto);
         let _ = cache.ensure_dirs();
