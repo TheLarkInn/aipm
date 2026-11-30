@@ -938,6 +938,26 @@ mod tests {
     }
 
     #[test]
+    fn shared_compatible_dependency_is_unified() {
+        // Two packages require the same-major dependency with compatible
+        // requirements, so the second request reuses the activated version.
+        let mut reg = MockRegistry::new();
+        reg.add_package("skill-a", vec![("1.0.0", vec![dep("common-util", "^1.0")])]);
+        reg.add_package("skill-b", vec![("1.0.0", vec![dep("common-util", "^1.0")])]);
+        reg.add_package("common-util", vec![("1.0.0", vec![]), ("1.2.0", vec![])]);
+
+        let deps = vec![root_dep("skill-a", "^1.0"), root_dep("skill-b", "^1.0")];
+        let result = resolve(&deps, &BTreeMap::new(), &reg);
+
+        assert!(result.is_ok());
+        let resolution = result.unwrap_or_else(|_| Resolution { packages: Vec::new() });
+        let commons: Vec<_> =
+            resolution.packages.iter().filter(|p| p.name == "common-util").collect();
+        assert_eq!(commons.len(), 1);
+        assert_eq!(commons.first().map(|p| p.version.to_string()), Some("1.2.0".to_string()));
+    }
+
+    #[test]
     fn prefer_highest_compatible_version() {
         // BDD: "Prefer the highest compatible version"
         let mut reg = MockRegistry::new();
