@@ -1137,4 +1137,16 @@ mod tests {
 
         assert!(result.is_ok(), "gc must succeed even when entries dir is unreadable");
     }
+
+    #[test]
+    fn gc_returns_index_parse_error_for_corrupt_index() {
+        // Covers the parse-failure branch of `with_index` when the index file
+        // holds non-empty, invalid JSON.
+        let (_temp, cache) = test_cache(Policy::Auto);
+        let _ = cache.ensure_dirs();
+        std::fs::write(cache.index_path(), "{ not valid json").unwrap();
+
+        let result = cache.gc();
+        assert!(matches!(result, Err(Error::IndexParse { .. })), "got: {result:?}");
+    }
 }
