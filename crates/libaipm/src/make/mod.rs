@@ -1253,4 +1253,19 @@ mod tests {
             "must not emit PluginRegistered when plugin was already registered"
         );
     }
+
+    #[test]
+    fn make_plugin_fails_when_marketplace_json_missing() {
+        // No marketplace.json seeded: `marketplace::register` fails and the error
+        // must propagate out of `register_in_marketplace` via `?`.
+        let fs = MockFs::new();
+        let opts = PluginOpts {
+            marketplace_dir: Path::new("/project/.ai"),
+            name: "orphan",
+            engine: "claude",
+            features: &[Feature::Skill],
+        };
+
+        assert!(plugin(&opts, &fs).is_err());
+    }
 }
