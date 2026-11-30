@@ -627,6 +627,28 @@ mod tests {
         assert!(result.is_err());
     }
 
+    /// Covers the `check_file_count(&dest)?` error branch in `acquire_local`:
+    /// a local plugin directory with more than `MAX_PLUGIN_FILES` files is rejected.
+    #[test]
+    fn acquire_local_too_many_files_returns_error() {
+        let Ok(src_root) = tempfile::tempdir_in(".") else { return };
+        let Some(name) = src_root.path().file_name().map(|n| n.to_string_lossy().to_string())
+        else {
+            return;
+        };
+        for i in 0..=MAX_PLUGIN_FILES {
+            std::fs::write(src_root.path().join(format!("file{i}.txt")), "x")
+                .unwrap_or_else(|_| {});
+        }
+        let dest = make_temp();
+        let Ok(path) = ValidatedPath::new(&name) else { return };
+        let result = acquire_local(&path, dest.path(), Engine::Claude);
+        assert!(
+            matches!(result, Err(Error::TooManyFiles { .. })),
+            "expected TooManyFiles, got: {result:?}"
+        );
+    }
+
     /// Helper: acquire from an explicit source path (bypasses `ValidatedPath`
     /// CWD-relative resolution which doesn't work in temp dirs).
     fn acquire_local_from(
