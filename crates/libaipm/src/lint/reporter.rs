@@ -1875,6 +1875,13 @@ mod tests {
     }
 
     #[test]
+    fn ci_azure_empty_outcome_emits_no_group_markers() {
+        let output = render_ci_azure(&Outcome::default());
+        assert!(!output.contains("##[endgroup]"));
+        assert!(!output.contains("##[group]"));
+    }
+
+    #[test]
     fn ci_azure_group_line_escapes_newline_in_file_path() {
         let outcome = ci_azure_diag_for_path(PathBuf::from(".ai/p\nbar/SKILL.md"));
         let output = render_ci_azure(&outcome);
