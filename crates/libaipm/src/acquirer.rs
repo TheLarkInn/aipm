@@ -614,6 +614,20 @@ mod tests {
         assert!(result.is_err());
     }
 
+    /// Covers the `create_dir_all` failure mapping in `acquire_local`: when
+    /// `dest_dir` is a regular file, creating `dest_dir/<folder>` fails and the
+    /// error is wrapped as `Error::Io`.
+    #[test]
+    fn acquire_local_dest_dir_is_file_returns_io_error() {
+        let temp = make_temp();
+        let dest_file = temp.path().join("dest-is-a-file");
+        std::fs::write(&dest_file, "not a directory").unwrap_or_else(|_| {});
+
+        let path = ValidatedPath::new("tests").unwrap_or_else(|_| std::process::abort());
+        let result = acquire_local(&path, &dest_file, Engine::Claude);
+        assert!(matches!(result, Err(Error::Io { .. })), "expected Io error, got: {result:?}");
+    }
+
     /// Covers the `acquire_local` path where the source path exists on disk but
     /// is a regular file rather than a directory (False at "not found" check,
     /// True at "not a dir" check).
