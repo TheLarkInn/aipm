@@ -260,6 +260,17 @@ mod tests {
         assert_eq!(find_workspace_dir(&file), dir.path());
     }
 
+    #[test]
+    fn workspace_dir_at_filesystem_root_returns_root() {
+        // "/" has no parent, so the walk terminates via the `_ => break` arm
+        // and falls back to the starting directory.
+        let root = Path::new(std::path::MAIN_SEPARATOR_STR);
+        if root.join("aipm.toml").exists() || root.join(".ai").exists() {
+            return;
+        }
+        assert_eq!(find_workspace_dir(root), root);
+    }
+
     // ── to_lsp_diagnostic ────────────────────────────────────────────────────
 
     #[test]
