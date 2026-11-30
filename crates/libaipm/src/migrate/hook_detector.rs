@@ -435,6 +435,21 @@ mod tests {
     }
 
     #[test]
+    fn collect_command_scripts_dot_slash_and_bare_commands() {
+        // "./tool" is collected via the `starts_with("./")` branch even without a script
+        // extension; a bare command like "echo hi" is rejected by both conditions.
+        let value = serde_json::json!({
+            "hooks": [
+                {"type": "command", "command": "./tool --flag"},
+                {"type": "command", "command": "echo hi"}
+            ]
+        });
+        let mut scripts = Vec::new();
+        collect_command_scripts(&value, Path::new("/project"), &mut scripts);
+        assert_eq!(scripts, vec![PathBuf::from("./tool")]);
+    }
+
+    #[test]
     fn is_relative_script_windows_backslash_path_is_relative() {
         // A Windows-style relative path using backslashes and no drive prefix should
         // be detected as a relative script — exercises the path.contains('\\') branch.
