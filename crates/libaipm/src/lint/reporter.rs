@@ -2054,4 +2054,22 @@ mod tests {
         let group_line = output.lines().find(|l| l.starts_with("##[group]")).unwrap_or_default();
         assert!(group_line.contains("%0A##vso[task.setvariable"));
     }
+
+    struct FailingWriter;
+
+    impl Write for FailingWriter {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("write failed"))
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn text_report_propagates_write_errors() {
+        assert!(Text.report(&sample_outcome(), &mut FailingWriter).is_err());
+        assert!(Text.report(&Outcome::default(), &mut FailingWriter).is_err());
+    }
 }
