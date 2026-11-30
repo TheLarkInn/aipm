@@ -998,6 +998,22 @@ mod tests {
     }
 
     #[test]
+    fn put_with_corrupt_index_returns_index_parse_error() {
+        // Covers the `serde_json::from_str` error closure in `with_index()`:
+        // a non-empty index file containing invalid JSON must surface as
+        // `Error::IndexParse` rather than being silently discarded.
+        let (temp, cache) = test_cache(Policy::Auto);
+        let src = temp.path().join("corrupt-index-plugin");
+        std::fs::create_dir_all(&src).unwrap_or_else(|_| {});
+        std::fs::write(src.join("plugin.json"), b"{}").unwrap_or_else(|_| {});
+        std::fs::create_dir_all(temp.path().join("cache")).unwrap_or_else(|_| {});
+        std::fs::write(cache.index_path(), "not valid json {{{").unwrap_or_else(|_| {});
+
+        let result = cache.put("corrupt-spec", &src, None);
+        assert!(matches!(result, Err(Error::IndexParse { .. })), "got: {result:?}");
+    }
+
+    #[test]
     #[cfg(unix)]
     fn put_source_with_symlink_is_silently_skipped() {
         // Covers the `else if file_type.is_file()` False branch in
