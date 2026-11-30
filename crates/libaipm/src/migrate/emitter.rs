@@ -3726,6 +3726,19 @@ mod tests {
     }
 
     #[test]
+    fn emit_command_as_skill_returns_error_on_write_failure() {
+        let mut fs = MockFs::new();
+        fs.files.insert(PathBuf::from("/src/commands/review.md"), "Review content".to_string());
+        fs.set_fail_write(PathBuf::from("/ai/review/skills/review/SKILL.md"));
+
+        let artifact = make_command_artifact();
+        let existing = HashSet::new();
+        let mut counter = 0;
+        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        assert!(result.is_err(), "should fail when command skill write fails");
+    }
+
+    #[test]
     fn emit_skill_files_returns_error_on_read_failure() {
         // Skill file is "regular" (is_file returns true via fail_read_path) but
         // read_to_string fails → the read map_err closure body executes.
