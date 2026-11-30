@@ -592,6 +592,16 @@ mod tests {
     }
 
     #[test]
+    fn cache_get_with_corrupt_index_returns_index_parse_error() {
+        let (_temp, cache) = test_cache(Policy::Auto);
+        assert!(cache.ensure_dirs().is_ok());
+        assert!(std::fs::write(cache.index_path(), "{ not valid json").is_ok());
+
+        let result = cache.get("spec");
+        assert!(matches!(result, Err(Error::IndexParse { .. })));
+    }
+
+    #[test]
     fn cache_only_errors_on_miss() {
         let (_temp, cache) = test_cache(Policy::CacheOnly);
         let result = cache.get("missing-spec");
