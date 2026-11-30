@@ -984,6 +984,17 @@ mod tests {
     }
 
     #[test]
+    fn with_index_returns_lock_error_when_index_path_is_directory() {
+        // Opening a directory as the locked index file fails, covering the
+        // `Error::Lock` mapping on `LockedFile::open` in `with_index`.
+        let (_temp, cache) = test_cache(Policy::Auto);
+        std::fs::create_dir_all(cache.index_path()).unwrap_or_else(|_| {});
+
+        let result = cache.with_index(|_| {});
+        assert!(matches!(result, Err(Error::Lock { .. })), "got: {result:?}");
+    }
+
+    #[test]
     fn get_with_empty_index_file_returns_none() {
         // Covers the `content.is_empty()` True branch in read_index():
         // when the index file exists but is empty, treat it as a fresh cache.
