@@ -1253,4 +1253,24 @@ mod tests {
             "must not emit PluginRegistered when plugin was already registered"
         );
     }
+
+    /// Covers the missing-file and invalid-JSON fallbacks of
+    /// `read_marketplace_name` and `is_plugin_registered`.
+    #[test]
+    fn marketplace_helpers_fall_back_on_missing_or_invalid_json() {
+        let fs = MockFs::new();
+        let missing = Path::new("/project/.ai/.claude-plugin/missing.json");
+        assert_eq!(read_marketplace_name(&fs, missing), "local-repo-plugins");
+        assert!(!is_plugin_registered(&fs, missing, "x"));
+
+        let bad = Path::new("/project/.ai/.claude-plugin/bad.json");
+        fs.seed(bad, b"{ not json");
+        assert_eq!(read_marketplace_name(&fs, bad), "local-repo-plugins");
+        assert!(!is_plugin_registered(&fs, bad, "x"));
+
+        let named = Path::new("/project/.ai/.claude-plugin/named.json");
+        fs.seed(named, br#"{"name":"custom","plugins":[{"name":"x"}]}"#);
+        assert_eq!(read_marketplace_name(&fs, named), "custom");
+        assert!(is_plugin_registered(&fs, named, "x"));
+    }
 }
