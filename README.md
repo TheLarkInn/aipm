@@ -44,7 +44,7 @@ For Azure DevOps pipelines that prefer NuGet over `curl | sh`, restore `aipm` fr
 
 ```yaml
 variables:
-  AIPM_VERSION: '0.24.2'
+  AIPM_VERSION: '0.25.1'
   NUGET_PACKAGES: $(Pipeline.Workspace)/.nuget/packages
 
 steps:
