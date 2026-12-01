@@ -28,11 +28,11 @@ pub fn find_marketplace(start_dir: &Path, fs: &dyn Fs) -> Result<PathBuf, Error>
         }
 
         match current.parent() {
-            Some(parent) if parent != current => {
+            Some(parent) => {
                 current = parent.to_path_buf();
             },
-            // Reached the root (parent is self or None)
-            _ => return Err(Error::MarketplaceNotFound),
+            // Reached the filesystem root
+            None => return Err(Error::MarketplaceNotFound),
         }
     }
 }
@@ -43,9 +43,6 @@ pub fn find_marketplace(start_dir: &Path, fs: &dyn Fs) -> Result<PathBuf, Error>
 fn has_any_engine_marketplace(ai_dir: &Path, fs: &dyn Fs) -> bool {
     libaipm_engine_spec::Engine::ALL.iter().copied().any(|engine| {
         let rel = crate::engine::marketplace_manifest_path(engine);
-        if rel.is_empty() {
-            return false;
-        }
         fs.exists(&ai_dir.join(rel))
     })
 }
