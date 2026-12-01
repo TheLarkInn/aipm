@@ -55,6 +55,8 @@ Verify the TOTAL branch column shows ≥ 89%. For HTML or lcov output, append `-
 
 This command must stay in sync with the **Coverage (89% branch gate)** job in `.github/workflows/ci.yml`, which runs the same steps and reads the ignore pattern from its `COVERAGE_IGNORE_REGEX` env var (annotated there with "Must match the coverage command documented in CLAUDE.md exactly"). If you change the regex or the flags here, change `ci.yml` in the same commit — and vice versa.
 
+`improve-coverage.md` also embeds its own coverage commands (clean → instrument → report). Those commands must use the **same** `--ignore-filename-regex` pattern and `--branch` flags as above. If you update the regex or flags here, update `improve-coverage.md` in the same commit and recompile its lock file.
+
 ## Copilot Coding Agent Setup
 
 The file `.github/workflows/copilot-setup-steps.yml` defines the pre-build environment for the [GitHub Copilot coding agent](https://docs.github.com/en/copilot/using-github-copilot/using-claude-sonnet-in-github-copilot). It runs before every agent task and installs all toolchain prerequisites so the sandbox does not need network access during the actual build:
