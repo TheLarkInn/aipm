@@ -226,10 +226,18 @@ pub fn resolve_pack_init(
     flag_type: Option<PluginType>,
 ) -> Result<PackInitResult, Box<dyn std::error::Error>> {
     if !interactive {
-        return Ok((flag_name, flag_type));
+        let detected = libaipm::init::detect_plugin_json(dir);
+        let name = flag_name.or(detected.name);
+        return Ok((name, flag_type));
     }
     inquire::set_global_render_config(styled_render_config());
-    let steps = wizard::package_prompt_steps(dir, flag_name.as_deref(), flag_type);
+    let detected = libaipm::init::detect_plugin_json(dir);
+    let det = if detected.name.is_some() || detected.description.is_some() {
+        Some(&detected)
+    } else {
+        None
+    };
+    let steps = wizard::package_prompt_steps(dir, flag_name.as_deref(), flag_type, det);
     let answers = libaipm::wizard::execute_prompts(&steps)?;
     Ok(wizard::resolve_package_answers(&answers, flag_name.as_deref(), flag_type))
 }

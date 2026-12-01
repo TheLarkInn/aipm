@@ -644,3 +644,102 @@ mod tests {
         assert!(result.is_ok());
     }
 }
+
+// =========================================================================
+// .claude-plugin/plugin.json auto-detection
+// =========================================================================
+
+/// Pre-filled defaults detected from an existing `.claude-plugin/plugin.json`.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct PluginJsonDefaults {
+    /// Plugin name from plugin.json.
+    pub name: Option<String>,
+    /// Plugin description from plugin.json.
+    pub description: Option<String>,
+}
+
+/// Try to read `.claude-plugin/plugin.json` from `dir` and extract defaults.
+///
+/// Returns `PluginJsonDefaults::default()` if the file is missing or invalid —
+/// this is best-effort and never fails.
+pub fn detect_plugin_json(dir: &Path) -> PluginJsonDefaults {
+    let path = dir.join(".claude-plugin").join("plugin.json");
+    let Ok(bytes) = std::fs::read(&path) else { return PluginJsonDefaults::default() };
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return PluginJsonDefaults::default();
+    };
+    PluginJsonDefaults {
+        name: value.get("name").and_then(serde_json::Value::as_str).map(String::from),
+        description: value.get("description").and_then(serde_json::Value::as_str).map(String::from),
+    }
+}
+
+#[cfg(test)]
+mod detect_tests {
+    use super::*;
+
+    #[test]
+    fn detect_plugin_json_missing_file() {
+        let tmp = std::env::temp_dir().join("aipm-test-detect-missing");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).ok();
+        let result = detect_plugin_json(&tmp);
+        assert_eq!(result, PluginJsonDefaults::default());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn detect_plugin_json_invalid_json() {
+        let tmp = std::env::temp_dir().join("aipm-test-detect-invalid");
+        let _ = std::fs::remove_dir_all(&tmp);
+        let dir = tmp.join(".claude-plugin");
+        std::fs::create_dir_all(&dir).ok();
+        std::fs::write(dir.join("plugin.json"), b"not json {{{").ok();
+        let result = detect_plugin_json(&tmp);
+        assert_eq!(result, PluginJsonDefaults::default());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn detect_plugin_json_extracts_name_and_description() {
+        let tmp = std::env::temp_dir().join("aipm-test-detect-full");
+        let _ = std::fs::remove_dir_all(&tmp);
+        let dir = tmp.join(".claude-plugin");
+        std::fs::create_dir_all(&dir).ok();
+        std::fs::write(
+            dir.join("plugin.json"),
+            r#"{"name": "my-plugin", "description": "A cool plugin", "version": "1.0.0"}"#,
+        )
+        .ok();
+        let result = detect_plugin_json(&tmp);
+        assert_eq!(result.name.as_deref(), Some("my-plugin"));
+        assert_eq!(result.description.as_deref(), Some("A cool plugin"));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn detect_plugin_json_partial_fields() {
+        let tmp = std::env::temp_dir().join("aipm-test-detect-partial");
+        let _ = std::fs::remove_dir_all(&tmp);
+        let dir = tmp.join(".claude-plugin");
+        std::fs::create_dir_all(&dir).ok();
+        std::fs::write(dir.join("plugin.json"), r#"{"name": "only-name"}"#).ok();
+        let result = detect_plugin_json(&tmp);
+        assert_eq!(result.name.as_deref(), Some("only-name"));
+        assert!(result.description.is_none());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn detect_plugin_json_empty_object() {
+        let tmp = std::env::temp_dir().join("aipm-test-detect-empty");
+        let _ = std::fs::remove_dir_all(&tmp);
+        let dir = tmp.join(".claude-plugin");
+        std::fs::create_dir_all(&dir).ok();
+        std::fs::write(dir.join("plugin.json"), b"{}").ok();
+        let result = detect_plugin_json(&tmp);
+        assert!(result.name.is_none());
+        assert!(result.description.is_none());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}

@@ -4,6 +4,7 @@
 //! 1. **Prompt definitions** (pure functions) — build prompt configs, answer mapping.
 //! 2. **Prompt execution** (thin bridge) — calls `inquire::*.prompt()`.
 
+use libaipm::init::PluginJsonDefaults;
 use std::path::Path;
 
 use libaipm::manifest::types::PluginType;
@@ -488,23 +489,27 @@ const fn plugin_type_from_index(index: usize) -> Option<PluginType> {
         _ => None,
     }
 }
-
 /// Build the list of prompts for package init, given pre-filled flags.
 ///
 /// Prompts whose corresponding flag is already set are omitted.
+/// When `detected` is provided, its values are used as placeholders in the
+/// prompts so the developer sees auto-filled defaults from
+/// `.claude-plugin/plugin.json`.
 pub fn package_prompt_steps(
     dir: &Path,
     flag_name: Option<&str>,
     flag_type: Option<PluginType>,
+    detected: Option<&PluginJsonDefaults>,
 ) -> Vec<PromptStep> {
     let mut steps = Vec::new();
 
     // Step 1: Package name (skip if --name was provided)
     if flag_name.is_none() {
-        let placeholder = dir
-            .file_name()
-            .and_then(|n| n.to_str())
-            .map_or_else(|| "my-plugin".to_string(), String::from);
+        let placeholder = detected.and_then(|d| d.name.clone()).unwrap_or_else(|| {
+            dir.file_name()
+                .and_then(|n| n.to_str())
+                .map_or_else(|| "my-plugin".to_string(), String::from)
+        });
 
         steps.push(PromptStep {
             label: "Package name:",
@@ -514,9 +519,12 @@ pub fn package_prompt_steps(
     }
 
     // Step 2: Description (always shown — no flag for it yet)
+    let desc_placeholder = detected
+        .and_then(|d| d.description.clone())
+        .unwrap_or_else(|| "An AI plugin package".to_string());
     steps.push(PromptStep {
         label: "Description:",
-        kind: PromptKind::Text { placeholder: "An AI plugin package".to_string(), validate: false },
+        kind: PromptKind::Text { placeholder: desc_placeholder, validate: false },
         help: None,
     });
 
@@ -1246,35 +1254,35 @@ mod tests {
     #[test]
     fn package_prompts_no_flags_snapshot() {
         let dir = std::path::Path::new("/projects/my-cool-project");
-        let steps = package_prompt_steps(dir, None, None);
+        let steps = package_prompt_steps(dir, None, None, None);
         insta::assert_snapshot!(format_steps(&steps));
     }
 
     #[test]
     fn package_prompts_name_flag_snapshot() {
         let dir = std::path::Path::new("/projects/my-cool-project");
-        let steps = package_prompt_steps(dir, Some("custom-name"), None);
+        let steps = package_prompt_steps(dir, Some("custom-name"), None, None);
         insta::assert_snapshot!(format_steps(&steps));
     }
 
     #[test]
     fn package_prompts_type_flag_snapshot() {
         let dir = std::path::Path::new("/projects/my-cool-project");
-        let steps = package_prompt_steps(dir, None, Some(PluginType::Skill));
+        let steps = package_prompt_steps(dir, None, Some(PluginType::Skill), None);
         insta::assert_snapshot!(format_steps(&steps));
     }
 
     #[test]
     fn package_prompts_all_flags_snapshot() {
         let dir = std::path::Path::new("/projects/my-cool-project");
-        let steps = package_prompt_steps(dir, Some("foo"), Some(PluginType::Mcp));
+        let steps = package_prompt_steps(dir, Some("foo"), Some(PluginType::Mcp), None);
         insta::assert_snapshot!(format_steps(&steps));
     }
 
     #[test]
     fn package_prompts_placeholder_uses_dir_name() {
         let dir = std::path::Path::new("/projects/my-cool-project");
-        let steps = package_prompt_steps(dir, None, None);
+        let steps = package_prompt_steps(dir, None, None, None);
         let name_step = &steps[0];
         match &name_step.kind {
             PromptKind::Text { placeholder, .. } => {
@@ -1363,6 +1371,75 @@ mod tests {
         assert_eq!(plugin_type_from_index(3), Some(PluginType::Mcp));
         assert_eq!(plugin_type_from_index(4), Some(PluginType::Hook));
         assert_eq!(plugin_type_from_index(5), Some(PluginType::Lsp));
+    }
+
+    // =========================================================================
+    // Pack init prompt steps with detected plugin.json defaults
+    // =========================================================================
+
+    #[test]
+    fn package_prompts_with_detected_defaults_uses_plugin_json_name() {
+        let dir = std::path::Path::new("/projects/my-cool-project");
+        let detected = PluginJsonDefaults {
+            name: Some("detected-name".to_string()),
+            description: Some("Detected description".to_string()),
+        };
+        let steps = package_prompt_steps(dir, None, None, Some(&detected));
+        // First step should be name with detected placeholder
+        match &steps[0].kind {
+            PromptKind::Text { placeholder, .. } => {
+                assert_eq!(placeholder, "detected-name");
+            },
+            other => {
+                panic!("expected Text prompt, got {other:?}");
+            },
+        }
+        // Second step should be description with detected placeholder
+        match &steps[1].kind {
+            PromptKind::Text { placeholder, .. } => {
+                assert_eq!(placeholder, "Detected description");
+            },
+            other => {
+                panic!("expected Text prompt, got {other:?}");
+            },
+        }
+    }
+
+    #[test]
+    fn package_prompts_detected_defaults_name_flag_overrides_detection() {
+        let dir = std::path::Path::new("/projects/my-cool-project");
+        let detected =
+            PluginJsonDefaults { name: Some("detected-name".to_string()), description: None };
+        let steps = package_prompt_steps(dir, Some("flag-name"), None, Some(&detected));
+        // Name prompt should be skipped (flag takes precedence)
+        assert_eq!(steps[0].label, "Description:");
+    }
+
+    #[test]
+    fn package_prompts_detected_none_falls_back_to_dir_name() {
+        let dir = std::path::Path::new("/projects/my-cool-project");
+        let detected = PluginJsonDefaults { name: None, description: None };
+        let steps = package_prompt_steps(dir, None, None, Some(&detected));
+        match &steps[0].kind {
+            PromptKind::Text { placeholder, .. } => {
+                assert_eq!(placeholder, "my-cool-project");
+            },
+            other => {
+                panic!("expected Text prompt, got {other:?}");
+            },
+        }
+    }
+
+    #[test]
+    fn package_prompts_no_detected_defaults_matches_legacy() {
+        let dir = std::path::Path::new("/projects/my-cool-project");
+        let steps_none = package_prompt_steps(dir, None, None, None);
+        let empty = PluginJsonDefaults::default();
+        let steps_empty = package_prompt_steps(dir, None, None, Some(&empty));
+        assert_eq!(steps_none.len(), steps_empty.len());
+        for (a, b) in steps_none.iter().zip(steps_empty.iter()) {
+            assert_eq!(a.label, b.label);
+        }
     }
 
     // =========================================================================
