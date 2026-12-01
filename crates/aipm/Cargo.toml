@@ -37,3 +37,17 @@ harness = false
 
 [lints]
 workspace = true
+
+# =============================================================================
+# CARGO-BINSTALL — metadata for `cargo binstall aipm`
+# Tells cargo-binstall where to find pre-built binaries from cargo-dist releases.
+# See: https://github.com/cargo-bins/cargo-binstall
+# =============================================================================
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/{ name }-v{ version }/{ name }-{ target }{ archive-suffix }"
+bin-dir = "{ name }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "txz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
