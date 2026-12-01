@@ -29,7 +29,7 @@ libaipm-engine-spec = { path = "crates/libaipm-engine-spec", version = "0.25.1" 
 phf = "0.13"
 phf_codegen = "0.13"
 schemars = "1"
-jsonschema = "0.46"
+jsonschema = { version = "0.46", default-features = false, features = ["resolve-file"] }
 prettyplease = "0.2"
 bitflags = "2"
 
@@ -80,7 +80,6 @@ ignore = "0.4"
 # Glob pattern matching (workspace member discovery)
 glob = "0.3"
 
-# Data-parallel iteration
 
 # Diagnostic rendering (lint display UX)
 annotate-snippets = "0.11"
