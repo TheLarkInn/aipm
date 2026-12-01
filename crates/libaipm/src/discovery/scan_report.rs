@@ -222,10 +222,9 @@ mod tests {
             name: "node_modules".to_string(),
         };
         assert!(matches!(&reason, SkipReason::SkipDirByName { .. }));
-        if let SkipReason::SkipDirByName { name, path } = &reason {
-            assert_eq!(name, "node_modules");
-            assert_eq!(path, &PathBuf::from("node_modules"));
-        }
+        let SkipReason::SkipDirByName { ref name, ref path } = reason;
+        assert_eq!(name, "node_modules");
+        assert_eq!(path, &PathBuf::from("node_modules"));
     }
 
     #[test]
