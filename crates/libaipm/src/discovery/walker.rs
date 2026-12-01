@@ -72,12 +72,10 @@ pub fn walk(project_root: &Path, opts: &DiscoverOptions) -> Result<WalkResult, E
         let name = entry.file_name().to_string_lossy();
         if let Some(skip_name) = SKIP_DIRS.iter().find(|&&s| name == s) {
             tracing::trace!(dir = %entry.path().display(), reason = "skip-list", "skipping directory");
-            if let Ok(mut guard) = skipped_for_filter.lock() {
-                guard.push(SkipReason::SkipDirByName {
-                    path: entry.path().to_path_buf(),
-                    name: (*skip_name).to_string(),
-                });
-            }
+            record_skip(&skipped_for_filter, SkipReason::SkipDirByName {
+                path: entry.path().to_path_buf(),
+                name: (*skip_name).to_string(),
+            });
             return false;
         }
         true
@@ -113,6 +111,15 @@ pub fn walk(project_root: &Path, opts: &DiscoverOptions) -> Result<WalkResult, E
     Ok(WalkResult { files, scanned_dirs, skipped })
 }
 
+/// Record a single skip reason into the shared mutex. Silently drops the
+/// reason if the mutex is poisoned — the walk still returns correct file
+/// lists, only the skip telemetry is lost.
+fn record_skip(shared: &Mutex<Vec<SkipReason>>, reason: SkipReason) {
+    if let Ok(mut guard) = shared.lock() {
+        guard.push(reason);
+    }
+}
+
 /// Drain the skipped vec out of the shared `Arc<Mutex<...>>`. Falls back to
 /// a clone if the Arc still has outstanding references (which shouldn't
 /// happen — the closure was dropped when `builder` went out of scope — but
@@ -127,9 +134,8 @@ mod tests {
     use std::fs;
 
     fn touch(path: &Path) {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).expect("create parent dir");
-        }
+        fs::create_dir_all(path.parent().expect("test paths have parents"))
+            .expect("create parent dir");
         fs::write(path, "").expect("touch file");
     }
 
@@ -301,5 +307,43 @@ mod tests {
         let mut sorted = result.files.clone();
         sorted.sort();
         assert_eq!(result.files, sorted);
+    }
+
+    #[test]
+    fn record_skip_ignores_poisoned_mutex() {
+        let shared: Mutex<Vec<SkipReason>> = Mutex::new(Vec::new());
+        // Poison the mutex by panicking while holding the lock.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = shared.lock().expect("first lock");
+            Option::<()>::None.unwrap();
+        }));
+        assert!(result.is_err(), "catch_unwind should have caught the panic");
+        // The mutex is now poisoned -- record_skip must not panic.
+        record_skip(
+            &shared,
+            SkipReason::SkipDirByName {
+                path: PathBuf::from("/fake/node_modules"),
+                name: "node_modules".to_string(),
+            },
+        );
+        // Verify nothing was recorded (the lock was poisoned).
+        assert!(shared.lock().is_err(), "mutex should still be poisoned");
+    }
+
+    #[test]
+    fn take_skipped_returns_empty_on_poisoned_mutex() {
+        let shared: Arc<Mutex<Vec<SkipReason>>> =
+            Arc::new(Mutex::new(vec![SkipReason::SkipDirByName {
+                path: PathBuf::from("/fake/target"),
+                name: "target".to_string(),
+            }]));
+        let shared_clone = Arc::clone(&shared);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let _guard = shared_clone.lock().expect("first lock");
+            Option::<()>::None.unwrap();
+        }));
+        assert!(result.is_err(), "catch_unwind should have caught the panic");
+        let result = take_skipped(&shared);
+        assert!(result.is_empty(), "poisoned mutex should yield empty vec");
     }
 }
