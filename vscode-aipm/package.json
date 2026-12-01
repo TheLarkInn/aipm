@@ -13,6 +13,17 @@
 
   "main": "./out/extension.js",
   "contributes": {
+    "languages": [{
+      "id": "aipm-toml",
+      "aliases": ["aipm TOML", "aipm.toml"],
+      "filenames": ["aipm.toml"],
+      "configuration": "./language-configuration.json"
+    }],
+    "grammars": [{
+      "language": "aipm-toml",
+      "scopeName": "source.aipm-toml",
+      "path": "./syntaxes/aipm-toml.tmLanguage.json"
+    }],
     "tomlValidation": [{
       "fileMatch": "aipm.toml",
       "url": "./schemas/aipm.toml.schema.json"
