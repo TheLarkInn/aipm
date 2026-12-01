@@ -172,8 +172,8 @@ enum Commands {
         #[arg(long)]
         source: Option<String>,
 
-        /// Output reporter: human, json, ci-github, ci-azure.
-        #[arg(long, default_value = "human", value_parser = ["human", "json", "ci-github", "ci-azure"])]
+        /// Output reporter: human, json, ci-github, ci-azure, ai.
+        #[arg(long, default_value = "human", value_parser = ["human", "json", "ci-github", "ci-azure", "ai"])]
         reporter: String,
 
         /// Color mode for the human reporter.
@@ -181,7 +181,7 @@ enum Commands {
         color: String,
 
         /// Deprecated alias for --reporter (hidden).
-        #[arg(long, hide = true, value_parser = ["human", "json", "ci-github", "ci-azure", "text"])]
+        #[arg(long, hide = true, value_parser = ["human", "json", "ci-github", "ci-azure", "ai", "text"])]
         format: Option<String>,
 
         /// Maximum directory traversal depth.
@@ -790,10 +790,22 @@ fn cmd_lint(
         other => other,
     };
 
+    // Auto-select the AI reporter when the default "human" reporter is active
+    // and an AI runtime is detected via environment variables.
+    let effective_reporter = if effective_reporter == "human"
+        && format.is_none()
+        && reporter == "human"
+        && libaipm::lint::reporter::is_ai_session()
+    {
+        "ai"
+    } else {
+        effective_reporter
+    };
+
     // Reject any unrecognised reporter value (belt-and-suspenders after mapping)
-    if !["human", "json", "ci-github", "ci-azure"].contains(&effective_reporter) {
+    if !["human", "json", "ci-github", "ci-azure", "ai"].contains(&effective_reporter) {
         return Err(format!(
-            "unknown reporter '{effective_reporter}'. Valid values: human, json, ci-github, ci-azure"
+            "unknown reporter '{effective_reporter}'. Valid values: human, json, ci-github, ci-azure, ai"
         )
         .into());
     }
@@ -832,6 +844,9 @@ fn cmd_lint(
         },
         "ci-azure" => {
             libaipm::lint::reporter::CiAzure.report(&outcome, &mut stdout)?;
+        },
+        "ai" => {
+            libaipm::lint::reporter::Ai.report(&outcome, &mut stdout)?;
         },
         _ => {
             let human = libaipm::lint::reporter::Human {
@@ -1818,6 +1833,14 @@ mod tests {
         let result =
             cmd_lint(tmp.path().to_path_buf(), None, "ci-azure", "auto", None, None, false);
         assert!(result.is_ok(), "ci-azure reporter should succeed on clean dir: {result:?}");
+    }
+
+    /// `cmd_lint` with the `"ai"` reporter succeeds on a clean directory.
+    #[test]
+    fn cmd_lint_ai_reporter_succeeds_on_clean_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let result = cmd_lint(tmp.path().to_path_buf(), None, "ai", "auto", None, None, false);
+        assert!(result.is_ok(), "ai reporter should succeed on clean dir: {result:?}");
     }
 
     /// `cmd_lint` returns `Err` when the linter finds at least one error-severity
