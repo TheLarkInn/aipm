@@ -388,4 +388,18 @@ mod tests {
         let result: Result<Option<EngineSet>, _> = result;
         assert!(result.unwrap().is_none(), "null engines should produce None");
     }
+
+    /// Exercise the `?` error-propagation branch on
+    /// `Option::deserialize(deserializer)?` inside `engine_set_serde::deserialize`.
+    /// Passing a JSON number (not null, not an array) makes serde reject the
+    /// input before any of the function's own logic runs, covering the early
+    /// error return that cannot be triggered through valid TOML manifests.
+    #[test]
+    fn engine_set_serde_invalid_type_returns_error() {
+        use serde::de::IntoDeserializer;
+        let de: serde_json::Value = serde_json::Value::Number(serde_json::Number::from(42));
+        let result: Result<Option<EngineSet>, serde_json::Error> =
+            engine_set_serde::deserialize(de.into_deserializer());
+        assert!(result.is_err(), "deserializing a number should fail");
+    }
 }
