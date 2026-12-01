@@ -31,6 +31,7 @@ pub struct PluginOpts<'a> {
 }
 
 /// Result of [`plugin`] — a list of actions that were performed.
+#[derive(Debug)]
 pub struct PluginResult {
     /// Ordered list of actions taken (or skipped).
     pub actions: Vec<Action>,
@@ -1252,5 +1253,262 @@ mod tests {
             !result.actions.iter().any(|a| matches!(a, Action::PluginRegistered { .. })),
             "must not emit PluginRegistered when plugin was already registered"
         );
+    }
+}
+
+#[cfg(test)]
+mod failing_fs_tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    struct FailingFs {
+        files: Mutex<HashMap<PathBuf, Vec<u8>>>,
+        create_dir_call: AtomicUsize,
+        fail_create_dir_at: usize,
+        write_call: AtomicUsize,
+        fail_write_at: usize,
+    }
+
+    impl FailingFs {
+        fn fail_create_dir(at: usize) -> Self {
+            Self {
+                files: Mutex::new(HashMap::new()),
+                create_dir_call: AtomicUsize::new(0),
+                fail_create_dir_at: at,
+                write_call: AtomicUsize::new(0),
+                fail_write_at: usize::MAX,
+            }
+        }
+
+        fn fail_write(at: usize) -> Self {
+            Self {
+                files: Mutex::new(HashMap::new()),
+                create_dir_call: AtomicUsize::new(0),
+                fail_create_dir_at: usize::MAX,
+                write_call: AtomicUsize::new(0),
+                fail_write_at: at,
+            }
+        }
+
+        fn seed(&self, path: &Path, content: &[u8]) {
+            self.files
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert(path.to_path_buf(), content.to_vec());
+        }
+    }
+
+    impl crate::fs::Fs for FailingFs {
+        fn exists(&self, path: &Path) -> bool {
+            self.files.lock().unwrap_or_else(|p| p.into_inner()).contains_key(path)
+        }
+
+        fn create_dir_all(&self, _path: &Path) -> std::io::Result<()> {
+            let n = self.create_dir_call.fetch_add(1, Ordering::SeqCst);
+            if n == self.fail_create_dir_at {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "mock create_dir_all failure",
+                ));
+            }
+            Ok(())
+        }
+
+        fn write_file(&self, path: &Path, content: &[u8]) -> std::io::Result<()> {
+            let n = self.write_call.fetch_add(1, Ordering::SeqCst);
+            if n == self.fail_write_at {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "mock write_file failure",
+                ));
+            }
+            self.files
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert(path.to_path_buf(), content.to_vec());
+            Ok(())
+        }
+
+        fn read_to_string(&self, path: &Path) -> std::io::Result<String> {
+            self.files
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get(path)
+                .and_then(|b| String::from_utf8(b.clone()).ok())
+                .ok_or_else(|| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        format!("not found: {}", path.display()),
+                    )
+                })
+        }
+
+        fn read_dir(&self, _: &Path) -> std::io::Result<Vec<crate::fs::DirEntry>> {
+            Ok(Vec::new())
+        }
+    }
+
+    fn seed_marketplace(fs: &FailingFs, marketplace_dir: &Path) {
+        let marketplace_json = marketplace_dir.join(".claude-plugin").join("marketplace.json");
+        let content = crate::generate::marketplace::create("test-marketplace", &[]);
+        fs.seed(&marketplace_json, content.as_bytes());
+    }
+
+    fn assert_io_err(result: Result<PluginResult, Error>, needle: &str) {
+        assert!(
+            matches!(&result, Err(Error::Io(e)) if e.to_string().contains(needle)),
+            "expected Io error containing {needle:?}, got {result:?}"
+        );
+    }
+
+    static DIR: &str = "/project/.ai";
+
+    macro_rules! opts {
+        ($feat:expr) => {
+            PluginOpts {
+                marketplace_dir: Path::new(DIR),
+                name: "p",
+                engine: "copilot",
+                features: &[$feat],
+            }
+        };
+    }
+    // -- create_dir_all error paths --
+
+    #[test]
+    fn create_dir_all_fails_on_plugin_dir() {
+        let fs = FailingFs::fail_create_dir(0);
+        seed_marketplace(&fs, Path::new(DIR));
+        assert_io_err(plugin(&opts!(Feature::Skill), &fs), "mock create_dir_all");
+    }
+
+    #[test]
+    fn create_dir_all_fails_on_claude_plugin_dir() {
+        let fs = FailingFs::fail_create_dir(1);
+        seed_marketplace(&fs, Path::new(DIR));
+        assert_io_err(plugin(&opts!(Feature::Skill), &fs), "mock create_dir_all");
+    }
+
+    #[test]
+    fn create_dir_all_fails_on_skill_dir() {
+        let fs = FailingFs::fail_create_dir(2);
+        seed_marketplace(&fs, Path::new(DIR));
+        assert_io_err(plugin(&opts!(Feature::Skill), &fs), "mock create_dir_all");
+    }
+
+    #[test]
+    fn create_dir_all_fails_on_agent_dir() {
+        let fs = FailingFs::fail_create_dir(2);
+        seed_marketplace(&fs, Path::new(DIR));
+        assert_io_err(plugin(&opts!(Feature::Agent), &fs), "mock create_dir_all");
+    }
+
+    #[test]
+    fn create_dir_all_fails_on_hooks_dir() {
+        let fs = FailingFs::fail_create_dir(2);
+        seed_marketplace(&fs, Path::new(DIR));
+        assert_io_err(plugin(&opts!(Feature::Hook), &fs), "mock create_dir_all");
+    }
+
+    #[test]
+    fn create_dir_all_fails_on_styles_dir() {
+        let fs = FailingFs::fail_create_dir(2);
+        seed_marketplace(&fs, Path::new(DIR));
+        assert_io_err(plugin(&opts!(Feature::OutputStyle), &fs), "mock create_dir_all");
+    }
+
+    #[test]
+    fn create_dir_all_fails_on_extension_dir() {
+        let fs = FailingFs::fail_create_dir(2);
+        seed_marketplace(&fs, Path::new(DIR));
+        assert_io_err(plugin(&opts!(Feature::Extension), &fs), "mock create_dir_all");
+    }
+
+    #[test]
+    fn create_dir_all_fails_on_command_dir() {
+        let fs = FailingFs::fail_create_dir(2);
+        seed_marketplace(&fs, Path::new(DIR));
+        assert_io_err(plugin(&opts!(Feature::Command), &fs), "mock create_dir_all");
+    }
+
+    #[test]
+    fn create_dir_all_fails_on_settings_dir() {
+        let fs = FailingFs::fail_create_dir(3);
+        seed_marketplace(&fs, Path::new(DIR));
+        let opts = PluginOpts {
+            marketplace_dir: Path::new(DIR),
+            name: "p",
+            engine: "claude",
+            features: &[Feature::Skill],
+        };
+        assert_io_err(plugin(&opts, &fs), "mock create_dir_all");
+    }
+
+    // -- write_file error paths --
+
+    #[test]
+    fn write_file_fails_on_skill_template() {
+        let fs = FailingFs::fail_write(0);
+        seed_marketplace(&fs, Path::new(DIR));
+        assert_io_err(plugin(&opts!(Feature::Skill), &fs), "mock write_file");
+    }
+
+    #[test]
+    fn write_file_fails_on_agent_template() {
+        let fs = FailingFs::fail_write(0);
+        seed_marketplace(&fs, Path::new(DIR));
+        assert_io_err(plugin(&opts!(Feature::Agent), &fs), "mock write_file");
+    }
+
+    #[test]
+    fn write_file_fails_on_mcp_template() {
+        let fs = FailingFs::fail_write(0);
+        seed_marketplace(&fs, Path::new(DIR));
+        assert_io_err(plugin(&opts!(Feature::Mcp), &fs), "mock write_file");
+    }
+
+    #[test]
+    fn write_file_fails_on_hook_template() {
+        let fs = FailingFs::fail_write(0);
+        seed_marketplace(&fs, Path::new(DIR));
+        assert_io_err(plugin(&opts!(Feature::Hook), &fs), "mock write_file");
+    }
+
+    #[test]
+    fn write_file_fails_on_output_style_template() {
+        let fs = FailingFs::fail_write(0);
+        seed_marketplace(&fs, Path::new(DIR));
+        assert_io_err(plugin(&opts!(Feature::OutputStyle), &fs), "mock write_file");
+    }
+
+    #[test]
+    fn write_file_fails_on_lsp_template() {
+        let fs = FailingFs::fail_write(0);
+        seed_marketplace(&fs, Path::new(DIR));
+        assert_io_err(plugin(&opts!(Feature::Lsp), &fs), "mock write_file");
+    }
+
+    #[test]
+    fn write_file_fails_on_extension_gitkeep() {
+        let fs = FailingFs::fail_write(0);
+        seed_marketplace(&fs, Path::new(DIR));
+        assert_io_err(plugin(&opts!(Feature::Extension), &fs), "mock write_file");
+    }
+
+    #[test]
+    fn write_file_fails_on_command_gitkeep() {
+        let fs = FailingFs::fail_write(0);
+        seed_marketplace(&fs, Path::new(DIR));
+        assert_io_err(plugin(&opts!(Feature::Command), &fs), "mock write_file");
+    }
+
+    #[test]
+    fn write_file_fails_on_plugin_json() {
+        let fs = FailingFs::fail_write(1);
+        seed_marketplace(&fs, Path::new(DIR));
+        assert_io_err(plugin(&opts!(Feature::Skill), &fs), "mock write_file");
     }
 }
