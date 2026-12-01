@@ -259,6 +259,11 @@ enum PackSubcommand {
         #[arg(long, rename_all = "kebab-case", value_name = "TYPE")]
         r#type: Option<String>,
 
+        /// Initialize all plugins in a local marketplace directory.
+        /// When set, scans the directory for plugin subdirectories and
+        /// initializes each one that lacks an aipm.toml.
+        #[arg(long)]
+        marketplace: bool,
         /// Directory to initialize (defaults to current directory).
         #[arg(default_value = ".")]
         dir: PathBuf,
@@ -1224,11 +1229,42 @@ fn cmd_pack_init(
     yes: bool,
     name: Option<&str>,
     r#type: Option<&str>,
+    marketplace: bool,
     dir: PathBuf,
 ) -> Result<(), error::CliError> {
     let plugin_type = r#type.map(str::parse::<libaipm::manifest::types::PluginType>).transpose()?;
 
     let dir = resolve_dir(dir)?;
+
+    if marketplace {
+        let result = libaipm::init::marketplace(&dir, plugin_type, &libaipm::fs::Real)?;
+        let mut stdout = std::io::stdout();
+        for path in &result.initialized {
+            let _ = writeln!(stdout, "Initialized plugin package in {}", path.display());
+        }
+        for path in &result.skipped {
+            let _ = writeln!(stdout, "Skipped (already initialized): {}", path.display());
+        }
+        for (path, err) in &result.failed {
+            let mut stderr = std::io::stderr();
+            let _ = writeln!(stderr, "Failed to initialize {}: {}", path.display(), err);
+        }
+        let _ = writeln!(
+            stdout,
+            "Marketplace init complete: {} initialized, {} skipped, {} failed",
+            result.initialized.len(),
+            result.skipped.len(),
+            result.failed.len(),
+        );
+        if !result.failed.is_empty() {
+            return Err(error::CliError::Message(format!(
+                "{} plugin(s) failed to initialize",
+                result.failed.len()
+            )));
+        }
+        return Ok(());
+    }
+
     let interactive = !yes && std::io::stdin().is_terminal();
 
     let (final_name, final_type) =
@@ -1335,8 +1371,8 @@ fn run() -> Result<(), error::CliError> {
             },
         },
         Some(Commands::Pack { subcommand }) => match subcommand {
-            PackSubcommand::Init { yes, name, r#type, dir } => {
-                cmd_pack_init(yes, name.as_deref(), r#type.as_deref(), dir)
+            PackSubcommand::Init { yes, name, r#type, marketplace, dir } => {
+                cmd_pack_init(yes, name.as_deref(), r#type.as_deref(), marketplace, dir)
             },
         },
         Some(Commands::Lsp) => Ok(lsp::run()?),

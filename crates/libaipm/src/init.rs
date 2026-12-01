@@ -99,6 +99,64 @@ pub fn init(opts: &Options<'_>, fs: &dyn Fs) -> Result<(), Error> {
     Ok(())
 }
 
+/// Result of initializing all plugins in a marketplace directory.
+#[derive(Debug)]
+pub struct MarketplaceInitResult {
+    /// Plugins that were successfully initialized.
+    pub initialized: Vec<std::path::PathBuf>,
+    /// Plugins that were skipped because they already have an `aipm.toml`.
+    pub skipped: Vec<std::path::PathBuf>,
+    /// Plugins that failed to initialize, with error messages.
+    pub failed: Vec<(std::path::PathBuf, String)>,
+}
+
+/// Initialize every plugin subdirectory in a marketplace directory.
+///
+/// Scans `marketplace_dir` for immediate child directories, skipping hidden
+/// directories and files. For each child directory, runs [`init`] with the
+/// given `plugin_type` (defaulting to composite). Directories that already
+/// contain an `aipm.toml` are silently skipped.
+///
+/// # Errors
+///
+/// Returns `Error::Io` if the marketplace directory cannot be read.
+pub fn marketplace(
+    marketplace_dir: &Path,
+    plugin_type: Option<PluginType>,
+    fs: &dyn Fs,
+) -> Result<MarketplaceInitResult, Error> {
+    let entries = fs.read_dir(marketplace_dir)?;
+
+    let mut result =
+        MarketplaceInitResult { initialized: Vec::new(), skipped: Vec::new(), failed: Vec::new() };
+
+    for entry in entries {
+        if !entry.is_dir {
+            continue;
+        }
+        // Skip hidden directories (e.g. `.claude-plugin`)
+        if entry.name.starts_with('.') {
+            continue;
+        }
+
+        let plugin_dir = marketplace_dir.join(&entry.name);
+        let manifest_path = plugin_dir.join(paths::AIPM_TOML);
+
+        if fs.exists(&manifest_path) {
+            result.skipped.push(plugin_dir);
+            continue;
+        }
+
+        let opts = Options { dir: &plugin_dir, name: None, plugin_type };
+        match init(&opts, fs) {
+            Ok(()) => result.initialized.push(plugin_dir),
+            Err(e) => result.failed.push((plugin_dir, e.to_string())),
+        }
+    }
+
+    Ok(result)
+}
+
 /// Create the conventional directory layout for a plugin type.
 fn create_directory_layout(
     dir: &Path,
@@ -642,6 +700,76 @@ mod tests {
             Options { dir: &tmp, name: Some("test-plugin"), plugin_type: Some(PluginType::Lsp) };
         let result = init(&opts, &fs);
         assert!(result.is_ok());
+    }
+
+    #[test]
+    fn marketplace_initializes_subdirectories() {
+        let tmp = make_temp_dir("marketplace-basic");
+        // Create plugin subdirectories
+        std::fs::create_dir_all(tmp.join("plugin-a")).ok();
+        std::fs::create_dir_all(tmp.join("plugin-b")).ok();
+        // Create a hidden dir that should be skipped
+        std::fs::create_dir_all(tmp.join(".claude-plugin")).ok();
+        // Create a file that should be skipped
+        std::fs::write(tmp.join("README.md"), b"hello").ok();
+
+        let result = marketplace(&tmp, None, &Real);
+        assert!(result.is_ok());
+        let result = result.ok();
+        assert!(result.is_some());
+        let result = result.as_ref();
+        let r = result.map(|r| r.initialized.len());
+        assert_eq!(r, Some(2));
+        assert!(tmp.join("plugin-a/aipm.toml").exists());
+        assert!(tmp.join("plugin-b/aipm.toml").exists());
+        assert!(!tmp.join(".claude-plugin/aipm.toml").exists());
+
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn marketplace_skips_already_initialized() {
+        let tmp = make_temp_dir("marketplace-skip");
+        std::fs::create_dir_all(tmp.join("plugin-a")).ok();
+        std::fs::create_dir_all(tmp.join("plugin-b")).ok();
+        // Pre-initialize plugin-a
+        std::fs::write(tmp.join("plugin-a/aipm.toml"), "[package]\n").ok();
+
+        let result = marketplace(&tmp, None, &Real);
+        assert!(result.is_ok());
+        let r = result.as_ref().ok();
+        assert!(r.is_some_and(|r| r.initialized.len() == 1));
+        assert!(r.is_some_and(|r| r.skipped.len() == 1));
+        assert!(tmp.join("plugin-b/aipm.toml").exists());
+
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn marketplace_with_plugin_type() {
+        let tmp = make_temp_dir("marketplace-type");
+        std::fs::create_dir_all(tmp.join("my-skill")).ok();
+
+        let result = marketplace(&tmp, Some(PluginType::Skill), &Real);
+        assert!(result.is_ok());
+        let content = std::fs::read_to_string(tmp.join("my-skill/aipm.toml"));
+        assert!(content.is_ok_and(|c| c.contains("type = \"skill\"")));
+
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn marketplace_empty_directory() {
+        let tmp = make_temp_dir("marketplace-empty");
+
+        let result = marketplace(&tmp, None, &Real);
+        assert!(result.is_ok());
+        let r = result.as_ref().ok();
+        assert!(r.is_some_and(|r| r.initialized.is_empty()));
+        assert!(r.is_some_and(|r| r.skipped.is_empty()));
+        assert!(r.is_some_and(|r| r.failed.is_empty()));
+
+        cleanup(&tmp);
     }
 }
 
