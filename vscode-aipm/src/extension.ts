@@ -22,7 +22,10 @@ export function activate(context: ExtensionContext): void {
 
   const clientOptions: LanguageClientOptions = {
     documentSelector: [
-      // Workspace manifest — completions and hover for [workspace.lints]
+      // Workspace manifest — language-based selector for aipm.toml files
+      // (uses the "aipm-toml" language registered in package.json)
+      { scheme: 'file', language: 'aipm-toml' },
+      // Workspace manifest — pattern fallback for aipm.toml
       { scheme: 'file', pattern: '**/aipm.toml' },
       // Skill files — flat layout (.claude/skills/SKILL.md)
       { scheme: 'file', pattern: '**/skills/SKILL.md' },
