@@ -152,6 +152,18 @@ mod tests {
     }
 
     #[test]
+    fn mock_fs_unused_methods_behave_as_stubs() {
+        use crate::fs::Fs;
+
+        let fs = MockFs::new();
+        assert!(fs.create_dir_all(Path::new("/x")).is_ok());
+        assert!(fs.write_file(Path::new("/x/f"), b"data").is_ok());
+        let read_err = fs.read_to_string(Path::new("/x/f")).err().map(|e| e.kind());
+        assert_eq!(read_err, Some(std::io::ErrorKind::NotFound));
+        assert!(fs.read_dir(Path::new("/x")).is_ok_and(|entries| entries.is_empty()));
+    }
+
+    #[test]
     fn find_marketplace_root_returns_error() {
         let fs = MockFs::new();
 
