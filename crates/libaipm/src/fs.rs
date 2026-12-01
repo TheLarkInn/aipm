@@ -653,6 +653,49 @@ mod tests {
     }
 
     #[test]
+    fn write_file_with_parents_skips_create_dir_all_without_real_parent() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        #[derive(Default)]
+        struct CountingFs {
+            created: AtomicUsize,
+            written: AtomicUsize,
+        }
+        impl Fs for CountingFs {
+            fn exists(&self, _: &Path) -> bool {
+                false
+            }
+            fn create_dir_all(&self, _: &Path) -> std::io::Result<()> {
+                self.created.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+            fn write_file(&self, _: &Path, _: &[u8]) -> std::io::Result<()> {
+                self.written.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+            fn read_to_string(&self, _: &Path) -> std::io::Result<String> {
+                Ok(String::new())
+            }
+            fn read_dir(&self, _: &Path) -> std::io::Result<Vec<DirEntry>> {
+                Ok(Vec::new())
+            }
+        }
+
+        let fs = CountingFs::default();
+        // Root path has no parent at all.
+        assert!(fs.write_file_with_parents(Path::new("/"), b"x").is_ok());
+        // Bare filename has an empty parent.
+        assert!(fs.write_file_with_parents(Path::new("bare.txt"), b"x").is_ok());
+        assert_eq!(fs.created.load(Ordering::SeqCst), 0);
+        assert_eq!(fs.written.load(Ordering::SeqCst), 2);
+
+        // A nested path does create its parent.
+        assert!(fs.write_file_with_parents(Path::new("a/b.txt"), b"x").is_ok());
+        assert_eq!(fs.created.load(Ordering::SeqCst), 1);
+        assert_eq!(fs.written.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
     fn real_read_dir_distinguishes_files_and_dirs() {
         let tmp = tempfile::tempdir();
         assert!(tmp.is_ok(), "tempdir creation must succeed");
