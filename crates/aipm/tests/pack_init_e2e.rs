@@ -388,3 +388,83 @@ fn pack_init_yes_flag_no_plugin_json_uses_dir_name() {
         "should fall back to dir name, got: {content}"
     );
 }
+
+// =========================================================================
+// Scenario: --marketplace initializes all plugins in a marketplace directory
+// =========================================================================
+
+#[test]
+fn pack_init_marketplace_initializes_all_subdirs() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let market = tmp.path().join(".ai");
+    std::fs::create_dir_all(market.join("plugin-a")).unwrap();
+    std::fs::create_dir_all(market.join("plugin-b")).unwrap();
+    std::fs::create_dir_all(market.join(".claude-plugin")).unwrap();
+
+    aipm()
+        .args(["pack", "init", "--marketplace", &market.display().to_string()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Initialized plugin package in"))
+        .stdout(predicate::str::contains("2 initialized"));
+
+    assert!(market.join("plugin-a/aipm.toml").exists());
+    assert!(market.join("plugin-b/aipm.toml").exists());
+    assert!(!market.join(".claude-plugin/aipm.toml").exists());
+}
+
+#[test]
+fn pack_init_marketplace_skips_already_initialized() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let market = tmp.path().join(".ai");
+    std::fs::create_dir_all(market.join("plugin-a")).unwrap();
+    std::fs::create_dir_all(market.join("plugin-b")).unwrap();
+    std::fs::write(market.join("plugin-a/aipm.toml"), "[package]\n").unwrap();
+
+    aipm()
+        .args(["pack", "init", "--marketplace", &market.display().to_string()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Skipped (already initialized)"))
+        .stdout(predicate::str::contains("1 initialized"))
+        .stdout(predicate::str::contains("1 skipped"));
+
+    assert!(market.join("plugin-b/aipm.toml").exists());
+}
+
+#[test]
+fn pack_init_marketplace_with_type() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let market = tmp.path().join(".ai");
+    std::fs::create_dir_all(market.join("my-skill")).unwrap();
+
+    aipm()
+        .args(["pack", "init", "--marketplace", "--type", "skill", &market.display().to_string()])
+        .assert()
+        .success();
+
+    let content = std::fs::read_to_string(market.join("my-skill/aipm.toml")).unwrap();
+    assert!(content.contains("type = \"skill\""));
+}
+
+#[test]
+fn pack_init_marketplace_empty_dir() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let market = tmp.path().join(".ai");
+    std::fs::create_dir_all(&market).unwrap();
+
+    aipm()
+        .args(["pack", "init", "--marketplace", &market.display().to_string()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("0 initialized"));
+}
+
+#[test]
+fn pack_init_marketplace_help_mentions_marketplace() {
+    aipm()
+        .args(["pack", "init", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("--marketplace"));
+}
