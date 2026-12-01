@@ -224,3 +224,69 @@ fn list_after_install_shows_workspace_packages() {
         .stdout(predicate::str::contains("print-clock"))
         .stdout(predicate::str::contains("get-current-time"));
 }
+
+// =========================================================================
+// workspace member subdir: `aipm install` redirects to workspace root
+// =========================================================================
+
+#[test]
+fn install_from_member_subdir_does_not_modify_member_manifest() {
+    let (_tmp, dir) = setup_fixture("workspace-transitive-deps");
+    let member_dir = dir.join(".ai").join("print-clock");
+
+    let member_manifest_before = std::fs::read_to_string(member_dir.join("aipm.toml")).unwrap();
+
+    aipm()
+        .args(["install", "--dir", member_dir.to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Installed"));
+
+    // The member's aipm.toml must be unchanged.
+    let member_manifest_after = std::fs::read_to_string(member_dir.join("aipm.toml")).unwrap();
+    assert_eq!(
+        member_manifest_before, member_manifest_after,
+        "member manifest should not be modified when running install from a member subdir"
+    );
+
+    // Lockfile should be written at the workspace root, not in the member dir.
+    assert!(dir.join("aipm.lock").exists(), "lockfile should be at workspace root");
+    assert!(!member_dir.join("aipm.lock").exists(), "lockfile should NOT be in member dir");
+}
+
+// =========================================================================
+// workspace member subdir: `aipm install <pkg>` is rejected
+// =========================================================================
+
+#[test]
+fn install_add_package_from_member_subdir_is_rejected() {
+    let (_tmp, dir) = setup_fixture("workspace-no-deps");
+    let member_dir = dir.join(".ai").join("hello-world");
+
+    aipm()
+        .args(["install", "some-pkg@^1.0", "--dir", member_dir.to_str().unwrap()])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("workspace root"));
+}
+
+// =========================================================================
+// workspace member subdir: `aipm update` redirects to workspace root
+// =========================================================================
+
+#[test]
+fn update_from_member_subdir_uses_workspace_root() {
+    let (_tmp, dir) = setup_fixture("workspace-no-deps");
+    let member_dir = dir.join(".ai").join("hello-world");
+
+    // Run update from a member subdir (workspace has no deps so it succeeds).
+    aipm()
+        .args(["update", "--dir", member_dir.to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Updated"));
+
+    // Lockfile should be at workspace root only.
+    assert!(dir.join("aipm.lock").exists(), "lockfile should be at workspace root");
+    assert!(!member_dir.join("aipm.lock").exists(), "lockfile should NOT be in member dir");
+}
