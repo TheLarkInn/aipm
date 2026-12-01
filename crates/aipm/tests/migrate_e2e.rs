@@ -228,21 +228,47 @@ fn migrate_dry_run_no_side_effects() {
 }
 
 // =========================================================================
-// Scenario: Error when .ai/ directory is missing
+// Scenario: Auto-init when .ai/ directory is missing
 // =========================================================================
 #[test]
-fn migrate_no_ai_dir_errors() {
+fn migrate_auto_init_when_no_ai_dir() {
     let tmp = tempfile::TempDir::new().unwrap();
     let dir = tmp.path().join("project");
     std::fs::create_dir_all(&dir).unwrap();
     // Create .claude dir but no .ai/
     create_skill(&dir, "deploy", "---\nname: deploy\n---\nDeploy");
 
-    aipm()
-        .args(["migrate", &dir.display().to_string()])
-        .assert()
-        .failure()
-        .stderr(predicate::str::contains("aipm init"));
+    aipm().args(["migrate", &dir.display().to_string()]).assert().success().stderr(
+        predicate::str::contains(
+            "This repository has no `.ai` folder and local marketplace, running `aipm init`",
+        ),
+    );
+
+    // Verify .ai/ was created by auto-init
+    assert!(dir.join(".ai").exists());
+}
+
+// =========================================================================
+// Scenario: Auto-init failure prints guidance about what to run next
+// =========================================================================
+#[test]
+fn migrate_auto_init_failure_shows_guidance() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let dir = tmp.path().join("project");
+    std::fs::create_dir_all(&dir).unwrap();
+    create_skill(&dir, "deploy", "---\nname: deploy\n---\nDeploy");
+    // Make project dir read-only so init cannot create .ai/
+    let mut perms = std::fs::metadata(&dir).unwrap().permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(&dir, perms.clone()).unwrap();
+
+    let _result = aipm().args(["migrate", &dir.display().to_string()]).assert().failure().stderr(
+        predicate::str::contains("aipm init").and(predicate::str::contains("aipm migrate")),
+    );
+
+    // Restore permissions so tempdir cleanup succeeds
+    perms.set_readonly(false);
+    std::fs::set_permissions(&dir, perms).unwrap();
 }
 
 // =========================================================================

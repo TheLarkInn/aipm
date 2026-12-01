@@ -2176,8 +2176,13 @@ mod tests {
 
     // --- is_ai_session tests ---
 
+    // These tests mutate process-global environment variables and must not
+    // run in parallel with each other.
+    static ENV_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn is_ai_session_false_by_default() {
+        let _guard = ENV_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         for var in AI_ENV_VARS {
             std::env::remove_var(var);
         }
@@ -2186,6 +2191,7 @@ mod tests {
 
     #[test]
     fn is_ai_session_detects_claudecode() {
+        let _guard = ENV_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         for var in AI_ENV_VARS {
             std::env::remove_var(var);
         }
@@ -2196,6 +2202,7 @@ mod tests {
 
     #[test]
     fn is_ai_session_detects_copilot_cli() {
+        let _guard = ENV_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         for var in AI_ENV_VARS {
             std::env::remove_var(var);
         }
@@ -2206,6 +2213,7 @@ mod tests {
 
     #[test]
     fn is_ai_session_detects_is_ai() {
+        let _guard = ENV_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         for var in AI_ENV_VARS {
             std::env::remove_var(var);
         }
@@ -2216,6 +2224,7 @@ mod tests {
 
     #[test]
     fn is_ai_session_ignores_empty_value() {
+        let _guard = ENV_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
         for var in AI_ENV_VARS {
             std::env::remove_var(var);
         }
