@@ -147,6 +147,14 @@ instruction source:
 ```
 .github/
   copilot-instructions.md    # Marketplace pointer + starter-plugin section
+  copilot/settings.json      # Registers the .ai/ marketplace
+```
+
+`copilot/settings.json` registers the marketplace with source type `"local"`
+(Claude Code uses `"directory"` in `.claude/settings.json`):
+
+```json
+{ "source": { "source": "local", "path": "./.ai" } }
 ```
 
 Example content (with the starter plugin):
