@@ -1,9 +1,10 @@
 //! Copilot CLI tool adaptor for `aipm init`.
 //!
-//! Creates `.github/copilot-instructions.md` so GitHub Copilot CLI can
-//! discover the `.ai/` local marketplace via convention. MVP: writes a
-//! templated file when none exists; preserves user content when one is
-//! already present (no merge logic in this iteration — see spec NG3).
+//! Creates `.github/copilot-instructions.md` and `.github/copilot/settings.json`
+//! so GitHub Copilot CLI can discover the `.ai/` local marketplace.
+//! The instructions file is written once (preserves user content when already
+//! present); the settings file is read-modify-written to add
+//! `extraKnownMarketplaces` pointing to `.ai/`.
 
 use std::path::Path;
 
@@ -32,19 +33,61 @@ impl ToolAdaptor for Adaptor {
         fs: &dyn Fs,
     ) -> Result<bool, Error> {
         let github_dir = dir.join(paths::GITHUB_DOT);
-        let instructions_path = github_dir.join("copilot-instructions.md");
+        let mut changed = false;
 
-        // Preserve user-managed content: if the file already exists, do
-        // nothing. A future iteration can implement a marker-block merge
-        // similar to the Claude adaptor's settings.json merge.
-        if fs.exists(&instructions_path) {
-            return Ok(false);
+        // --- copilot-instructions.md (write-once) ---
+        let instructions_path = github_dir.join("copilot-instructions.md");
+        if !fs.exists(&instructions_path) {
+            fs.create_dir_all(&github_dir)?;
+            let body = generate_copilot_instructions_template(no_starter, marketplace_name);
+            fs.write_file(&instructions_path, body.as_bytes())?;
+            changed = true;
         }
 
-        fs.create_dir_all(&github_dir)?;
-        let body = generate_copilot_instructions_template(no_starter, marketplace_name);
-        fs.write_file(&instructions_path, body.as_bytes())?;
-        Ok(true)
+        // --- .github/copilot/settings.json (read-modify-write) ---
+        let copilot_dir = github_dir.join("copilot");
+        let settings_path = copilot_dir.join("settings.json");
+
+        fs.create_dir_all(&copilot_dir)?;
+
+        let mut settings: serde_json::Value = match fs.read_to_string(&settings_path) {
+            Ok(content) => serde_json::from_str(&content)
+                .map_err(|source| Error::JsonParse { path: settings_path.clone(), source })?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                serde_json::Value::Object(serde_json::Map::new())
+            },
+            Err(e) => return Err(Error::Io(e)),
+        };
+
+        if !settings.is_object() {
+            return Err(Error::JsonParse {
+                path: settings_path,
+                source: serde_json::Error::io(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "expected JSON object",
+                )),
+            });
+        }
+
+        let mp_changed = crate::generate::settings::add_known_marketplace(
+            &mut settings,
+            marketplace_name,
+            "local",
+        );
+
+        let ep_changed = if no_starter {
+            false
+        } else {
+            let starter_key = format!("starter-aipm-plugin@{marketplace_name}");
+            crate::generate::settings::enable_plugin(&mut settings, &starter_key)
+        };
+
+        if mp_changed || ep_changed {
+            crate::generate::settings::write(fs, &settings_path, &settings)?;
+            changed = true;
+        }
+
+        Ok(changed)
     }
 }
 
@@ -91,6 +134,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(path);
     }
 
+    fn read_settings(tmp: &Path) -> serde_json::Value {
+        let content =
+            std::fs::read_to_string(tmp.join(".github/copilot/settings.json")).unwrap_or_default();
+        serde_json::from_str(&content).unwrap_or_default()
+    }
+
     /// Covers the `if tmp.exists()` True branch in `make_temp_dir`: when the
     /// directory already exists before `make_temp_dir` is called, the helper
     /// removes the old tree so tests start with a clean slate.
@@ -98,13 +147,10 @@ mod tests {
     fn make_temp_dir_cleans_up_pre_existing_directory() {
         let name = "cleanup-existing";
         let tmp = std::env::temp_dir().join(format!("aipm-test-copilot-{name}"));
-        // Pre-create the directory and a sentinel file so we can verify cleanup.
         let _ = std::fs::create_dir_all(&tmp);
         let _ = std::fs::write(tmp.join("sentinel.txt"), b"old content");
         assert!(tmp.exists(), "pre-condition: directory must exist before make_temp_dir");
 
-        // make_temp_dir must remove the old tree (True branch of `if tmp.exists()`)
-        // and then recreate a fresh directory.
         let result = make_temp_dir(name);
         assert!(result.exists(), "make_temp_dir must create the directory");
         assert!(
@@ -123,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn copilot_instructions_created_when_absent() {
+    fn copilot_instructions_and_settings_created_when_absent() {
         let tmp = make_temp_dir("fresh");
         let adaptor = Adaptor;
         let result = adaptor.apply(&tmp, false, "local-repo-plugins", &Real);
@@ -137,11 +183,37 @@ mod tests {
         assert!(body.contains("starter-aipm-plugin@local-repo-plugins"));
         assert!(body.contains("AIPM_MARKETPLACE: local-repo-plugins"));
 
+        let settings = read_settings(&tmp);
+        assert!(
+            settings
+                .get("extraKnownMarketplaces")
+                .and_then(|e| e.get("local-repo-plugins"))
+                .is_some(),
+            "extraKnownMarketplaces must contain the marketplace"
+        );
+        assert_eq!(
+            settings
+                .get("extraKnownMarketplaces")
+                .and_then(|e| e.get("local-repo-plugins"))
+                .and_then(|e| e.get("source"))
+                .and_then(|s| s.get("source"))
+                .and_then(serde_json::Value::as_str),
+            Some("local"),
+            "marketplace source type must be local for Copilot"
+        );
+        assert!(
+            settings
+                .get("enabledPlugins")
+                .and_then(|e| e.get("starter-aipm-plugin@local-repo-plugins"))
+                .is_some(),
+            "enabledPlugins must contain the starter plugin"
+        );
+
         cleanup(&tmp);
     }
 
     #[test]
-    fn copilot_instructions_skipped_when_present() {
+    fn copilot_instructions_skipped_but_settings_created_when_instructions_present() {
         let tmp = make_temp_dir("preserve");
         let _ = std::fs::create_dir_all(tmp.join(".github"));
         let user_content = "# My Custom Instructions\n\nNothing to see here.\n";
@@ -149,18 +221,40 @@ mod tests {
 
         let adaptor = Adaptor;
         let result = adaptor.apply(&tmp, false, "local-repo-plugins", &Real);
-        assert!(result.is_ok_and(|v| !v), "existing file must yield Ok(false)");
+        assert!(result.is_ok_and(|v| v), "settings.json creation must yield Ok(true)");
 
-        // User content untouched
         let content = std::fs::read_to_string(tmp.join(".github/copilot-instructions.md"))
             .unwrap_or_default();
         assert_eq!(content, user_content, "user content must be preserved");
+
+        let settings = read_settings(&tmp);
+        assert!(
+            settings
+                .get("extraKnownMarketplaces")
+                .and_then(|e| e.get("local-repo-plugins"))
+                .is_some(),
+            "extraKnownMarketplaces must be written even when instructions exist"
+        );
 
         cleanup(&tmp);
     }
 
     #[test]
-    fn no_starter_omits_starter_block() {
+    fn idempotent_when_both_files_already_configured() {
+        let tmp = make_temp_dir("idempotent");
+        let adaptor = Adaptor;
+
+        let first = adaptor.apply(&tmp, false, "local-repo-plugins", &Real);
+        assert!(first.is_ok_and(|v| v));
+
+        let second = adaptor.apply(&tmp, false, "local-repo-plugins", &Real);
+        assert!(second.is_ok_and(|v| !v), "second apply must be a no-op");
+
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn no_starter_omits_starter_block_and_enabled_plugins() {
         let tmp = make_temp_dir("no-starter");
         let adaptor = Adaptor;
         let result = adaptor.apply(&tmp, true, "local-repo-plugins", &Real);
@@ -172,6 +266,61 @@ mod tests {
         assert!(body.contains("local-repo-plugins"));
         assert!(!body.contains("Default plugin"), "starter section must be omitted");
         assert!(!body.contains("starter-aipm-plugin"), "starter plugin must not be referenced");
+
+        let settings = read_settings(&tmp);
+        assert!(
+            settings
+                .get("extraKnownMarketplaces")
+                .and_then(|e| e.get("local-repo-plugins"))
+                .is_some(),
+            "marketplace must be registered"
+        );
+        assert!(
+            settings.get("enabledPlugins").is_none(),
+            "enabledPlugins must not exist with no_starter"
+        );
+
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn settings_json_merges_with_existing_content() {
+        let tmp = make_temp_dir("merge-settings");
+        let _ = std::fs::create_dir_all(tmp.join(".github/copilot"));
+        let _ = std::fs::write(
+            tmp.join(".github/copilot/settings.json"),
+            b"{\"permissions\": {\"allow\": [\"Read\"]}}",
+        );
+
+        let adaptor = Adaptor;
+        let result = adaptor.apply(&tmp, false, "local-repo-plugins", &Real);
+        assert!(result.is_ok_and(|v| v));
+
+        let settings = read_settings(&tmp);
+        assert!(settings.get("permissions").is_some(), "existing keys must be preserved");
+        assert!(
+            settings
+                .get("extraKnownMarketplaces")
+                .and_then(|e| e.get("local-repo-plugins"))
+                .is_some(),
+            "marketplace must be added"
+        );
+
+        cleanup(&tmp);
+    }
+
+    #[test]
+    fn settings_json_rejects_non_object_root() {
+        let tmp = make_temp_dir("bad-json");
+        let _ = std::fs::create_dir_all(tmp.join(".github/copilot"));
+        let _ = std::fs::write(tmp.join(".github/copilot/settings.json"), b"[1,2,3]");
+
+        let adaptor = Adaptor;
+        let result = adaptor.apply(&tmp, false, "local-repo-plugins", &Real);
+        assert!(
+            result.is_err_and(|e| matches!(e, Error::JsonParse { .. })),
+            "non-object root must produce JsonParse error"
+        );
 
         cleanup(&tmp);
     }
@@ -210,6 +359,13 @@ mod tests {
         exists_result: bool,
         create_dir: fn() -> std::io::Result<()>,
         write: fn() -> std::io::Result<()>,
+        read: fn() -> std::io::Result<String>,
+    }
+
+    impl TestFs {
+        fn default_read() -> std::io::Result<String> {
+            Err(std::io::Error::new(std::io::ErrorKind::NotFound, "not found"))
+        }
     }
 
     impl crate::fs::Fs for TestFs {
@@ -226,7 +382,7 @@ mod tests {
         }
 
         fn read_to_string(&self, _: &Path) -> std::io::Result<String> {
-            Ok(String::new())
+            (self.read)()
         }
 
         fn read_dir(&self, _: &Path) -> std::io::Result<Vec<crate::fs::DirEntry>> {
@@ -242,6 +398,7 @@ mod tests {
                 Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "mkdir denied"))
             },
             write: || Ok(()),
+            read: TestFs::default_read,
         };
         let adaptor = Adaptor;
         let result = adaptor.apply(Path::new("/tmp/aipm-test-fake"), false, "test", &fs);
@@ -259,12 +416,29 @@ mod tests {
             write: || {
                 Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "write denied"))
             },
+            read: TestFs::default_read,
         };
         let adaptor = Adaptor;
         let result = adaptor.apply(Path::new("/tmp/aipm-test-fake"), false, "test", &fs);
         assert!(
             result.is_err_and(|e| matches!(e, Error::Io(_))),
             "write_file failure should produce Error::Io"
+        );
+    }
+
+    #[test]
+    fn settings_read_io_error_propagates() {
+        let fs = TestFs {
+            exists_result: true,
+            create_dir: || Ok(()),
+            write: || Ok(()),
+            read: || Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "read denied")),
+        };
+        let adaptor = Adaptor;
+        let result = adaptor.apply(Path::new("/tmp/aipm-test-fake"), false, "test", &fs);
+        assert!(
+            result.is_err_and(|e| matches!(e, Error::Io(_))),
+            "read_to_string PermissionDenied should produce Error::Io"
         );
     }
 }
