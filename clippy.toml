@@ -25,3 +25,8 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-dbg-in-tests = true
 allow-print-in-tests = true
+
+# Prevent process-wide cwd changes that race with child-process tests (see #6849).
+disallowed-methods = [
+    { path = "std::env::set_current_dir", reason = "process-wide cwd races with tests that spawn child processes (issue #6849)" },
+]
