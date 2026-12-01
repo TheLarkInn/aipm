@@ -1,6 +1,22 @@
 # Engine API Changelog
 
 <!-- Entries are prepended (newest first). -->
+## 2026-12-01 — claude v2.1.333
+
+| Field | Change |
+|-------|--------|
+| `versions.claude` | Changed (was: `2.1.128`, now: `2.1.333`) |
+| `tool_calls` | **Added** — EnterPlanMode, TaskCreate, TaskGet, TaskList, TaskUpdate, Workflow, CronCreate, CronDelete, CronList, ScheduleWakeup, RemoteTrigger, Monitor, PushNotification, ReportFindings, Artifact, Projects, SendFeedback, ClaudeDesign, ProposeGoal, ProposeSkills, ReadNotifications, RefreshMcpTools, ReadMcpResourceDir, ShowOnboardingRolePicker, OfferChromeSetup (from `sdk-tools.d.ts` ToolInputSchemas; all claude-exclusive) |
+| `tool_compatibility.engine_exclusive_tools` | **Added** — the same tools, unsupported by copilot |
+
+## 2026-12-01 — copilot v1.0.118
+
+| Field | Change |
+|-------|--------|
+| `versions.copilot` | Changed (was: `1.0.40`, now: `1.0.118`) |
+
+The copilot package now ships a native binary; no deep source-level diff was performed, so no other API changes are recorded.
+
 
 ## 2026-05-05 — claude v2.1.128
 
