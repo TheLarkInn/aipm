@@ -192,6 +192,19 @@ mod tests {
         assert!(result.is_err());
     }
 
+    #[test]
+    fn error_variants_display_messages() {
+        let mk = || std::io::Error::other("boom");
+        let seek = Error::Seek { source: mk() }.to_string();
+        let read = Error::Read { source: mk() }.to_string();
+        let write = Error::Write { source: mk() }.to_string();
+        let io = Error::Io { path: std::path::PathBuf::from("x"), source: mk() }.to_string();
+        assert!(seek.contains("seek") && seek.contains("boom"));
+        assert!(read.contains("read") && read.contains("boom"));
+        assert!(write.contains("write") && write.contains("boom"));
+        assert!(io.contains('x') && io.contains("boom"));
+    }
+
     /// Fallback that satisfies the type checker without `unwrap()` / `panic!()`.
     fn unreachable_tempdir() -> tempfile::TempDir {
         tempfile::tempdir_in(".").unwrap_or_else(|_| {
