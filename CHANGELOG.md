@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Automation
 
 - **Stale bot-PR policy** ([#1396](https://github.com/TheLarkInn/aipm/issues/1396)) — new scheduled `stale-bot-prs` workflow closes bot-authored PRs (coverage-improver, docs-updater, and other automation) that sit idle: warned and labeled `stale` after 14 days of inactivity, auto-closed 7 days later unless there is new activity. Apply the `keep-open` label to exempt a PR; `workflow_dispatch` supports a `dry-run` mode.
+- **Coverage Improver livelock guard** ([#1391](https://github.com/TheLarkInn/aipm/issues/1391), [#1533](https://github.com/TheLarkInn/aipm/pull/1533)) — `improve-coverage.md` now inspects open coverage PRs for mergeability before starting work: detects merge conflicts and failing required checks, attempts repair (force-push rebase or re-request review), closes PRs that remain stuck or stale after repeated retries, and files a GitHub issue after consecutive silent no-op cycles so livelocked runs surface instead of showing green indefinitely.
 
 ### Documentation
 
