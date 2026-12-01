@@ -998,6 +998,17 @@ mod tests {
     }
 
     #[test]
+    fn touch_entry_with_corrupt_index_returns_index_parse_error() {
+        // Covers the `serde_json::from_str` Err branch in `with_index()`.
+        let (_temp, cache) = test_cache(Policy::Auto);
+        assert!(cache.ensure_dirs().is_ok());
+        assert!(std::fs::write(cache.index_path(), "{not json").is_ok());
+
+        let result = cache.touch_entry("some-spec");
+        assert!(matches!(result, Err(Error::IndexParse { .. })));
+    }
+
+    #[test]
     #[cfg(unix)]
     fn put_source_with_symlink_is_silently_skipped() {
         // Covers the `else if file_type.is_file()` False branch in
