@@ -464,6 +464,65 @@ fn escape_json_string(s: &str) -> String {
         .replace('\t', "\\t")
 }
 
+/// Known environment variables that AI/LLM runtimes set to signal they are
+/// driving the tool programmatically.
+const AI_ENV_VARS: &[&str] = &["CLAUDECODE", "COPILOT_CLI", "OPENCODE", "IS_AI"];
+
+/// Returns `true` when any of the well-known AI-runtime environment variables
+/// is set to a non-empty value.
+///
+/// Checked variables: `CLAUDECODE`, `COPILOT_CLI`, `OPENCODE`, `IS_AI`.
+pub fn is_ai_session() -> bool {
+    AI_ENV_VARS.iter().any(|var| std::env::var_os(var).is_some_and(|v| !v.is_empty()))
+}
+
+/// Concise, structured reporter optimised for consumption by AI/LLM agents.
+///
+/// Each diagnostic is emitted as a single line:
+///
+/// ```text
+/// <severity> <rule_id> at <file_path>:<line>:<col> — <message>
+/// ```
+///
+/// followed by a summary footer. The output is plain-text (no ANSI codes)
+/// so that language-model context windows are not wasted on escape sequences.
+///
+/// This reporter is automatically selected when [`is_ai_session`] detects an
+/// AI runtime, unless the user explicitly sets `--reporter`.
+pub struct Ai;
+
+impl Reporter for Ai {
+    fn report(&self, outcome: &Outcome, writer: &mut dyn Write) -> std::io::Result<()> {
+        for d in &outcome.diagnostics {
+            let line = d.line.unwrap_or(1);
+            let col = d.col.unwrap_or(1);
+            write!(
+                writer,
+                "{} {} at {}:{line}:{col}",
+                d.severity,
+                d.rule_id,
+                d.file_path.display()
+            )?;
+            if let Some(help_text) = d.help_text.as_ref() {
+                write!(writer, " — {help_text}")?;
+            }
+            writeln!(writer, " — {}", d.message)?;
+        }
+
+        if outcome.error_count == 0 && outcome.warning_count == 0 {
+            writeln!(writer, "no issues found")?;
+        } else {
+            writeln!(
+                writer,
+                "summary: {} error(s), {} warning(s)",
+                outcome.error_count, outcome.warning_count,
+            )?;
+        }
+
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2053,5 +2112,115 @@ mod tests {
         // The newline survives only as %0A inside the (single) group line.
         let group_line = output.lines().find(|l| l.starts_with("##[group]")).unwrap_or_default();
         assert!(group_line.contains("%0A##vso[task.setvariable"));
+    }
+
+    // --- Ai reporter tests ---
+
+    fn render_ai(outcome: &Outcome) -> String {
+        let mut buf = Vec::new();
+        Ai.report(outcome, &mut buf).unwrap_or_default();
+        String::from_utf8(buf).unwrap_or_default()
+    }
+
+    #[test]
+    fn ai_reporter_no_issues() {
+        let outcome = Outcome {
+            diagnostics: vec![],
+            error_count: 0,
+            warning_count: 0,
+            sources_scanned: vec![],
+            scan_counts: Default::default(),
+            scanned_dirs: vec![],
+        };
+        let output = render_ai(&outcome);
+        assert_eq!(output.trim(), "no issues found");
+    }
+
+    #[test]
+    fn ai_reporter_with_diagnostics() {
+        let outcome = sample_outcome();
+        let output = render_ai(&outcome);
+        assert!(output.contains(
+            "warning skill/missing-description at .ai/my-plugin/skills/default/SKILL.md:1:1"
+        ));
+        assert!(output.contains("error hook/unknown-event at .ai/my-plugin/hooks/hooks.json:5:1"));
+        assert!(output.contains("summary: 1 error(s), 1 warning(s)"));
+    }
+
+    #[test]
+    fn ai_reporter_includes_help_text() {
+        let outcome = Outcome {
+            diagnostics: vec![Diagnostic {
+                rule_id: "test/rule".to_string(),
+                severity: Severity::Warning,
+                message: "test message".to_string(),
+                file_path: PathBuf::from("foo.md"),
+                line: Some(10),
+                col: Some(5),
+                end_line: None,
+                end_col: None,
+                source_type: ".ai".to_string(),
+                help_text: Some("try fixing it".to_string()),
+                help_url: None,
+            }],
+            error_count: 0,
+            warning_count: 1,
+            sources_scanned: vec![],
+            scan_counts: Default::default(),
+            scanned_dirs: vec![],
+        };
+        let output = render_ai(&outcome);
+        assert!(output.contains("try fixing it"));
+        assert!(output.contains("warning test/rule at foo.md:10:5"));
+    }
+
+    // --- is_ai_session tests ---
+
+    #[test]
+    fn is_ai_session_false_by_default() {
+        for var in AI_ENV_VARS {
+            std::env::remove_var(var);
+        }
+        assert!(!is_ai_session());
+    }
+
+    #[test]
+    fn is_ai_session_detects_claudecode() {
+        for var in AI_ENV_VARS {
+            std::env::remove_var(var);
+        }
+        std::env::set_var("CLAUDECODE", "1");
+        assert!(is_ai_session());
+        std::env::remove_var("CLAUDECODE");
+    }
+
+    #[test]
+    fn is_ai_session_detects_copilot_cli() {
+        for var in AI_ENV_VARS {
+            std::env::remove_var(var);
+        }
+        std::env::set_var("COPILOT_CLI", "1");
+        assert!(is_ai_session());
+        std::env::remove_var("COPILOT_CLI");
+    }
+
+    #[test]
+    fn is_ai_session_detects_is_ai() {
+        for var in AI_ENV_VARS {
+            std::env::remove_var(var);
+        }
+        std::env::set_var("IS_AI", "1");
+        assert!(is_ai_session());
+        std::env::remove_var("IS_AI");
+    }
+
+    #[test]
+    fn is_ai_session_ignores_empty_value() {
+        for var in AI_ENV_VARS {
+            std::env::remove_var(var);
+        }
+        std::env::set_var("CLAUDECODE", "");
+        assert!(!is_ai_session());
+        std::env::remove_var("CLAUDECODE");
     }
 }
