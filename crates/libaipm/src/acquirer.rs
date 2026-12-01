@@ -442,6 +442,20 @@ mod tests {
     }
 
     #[test]
+    fn check_file_count_rejects_too_many_files() {
+        let temp = make_temp();
+        for i in 0..=MAX_PLUGIN_FILES {
+            std::fs::write(temp.path().join(format!("f{i}.txt")), "x").unwrap_or_else(|_| {});
+        }
+        let result = check_file_count(temp.path());
+        assert!(matches!(
+            result,
+            Err(Error::TooManyFiles { count, limit })
+                if count == MAX_PLUGIN_FILES + 1 && limit == MAX_PLUGIN_FILES
+        ));
+    }
+
+    #[test]
     #[cfg(unix)]
     fn copy_dir_recursive_skips_symlinks() {
         // Covers the `else if ft.is_file()` false branch (line 306): when a
