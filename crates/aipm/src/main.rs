@@ -491,22 +491,31 @@ fn cmd_init(
 fn cmd_install(package: Option<String>, locked: bool, dir: PathBuf) -> Result<(), error::CliError> {
     let dir = resolve_dir(dir)?;
 
-    // Discover workspace root if we're inside one
+    // Discover workspace root if we're inside one.
+    // When cwd is a sub-package of a workspace, redirect all paths to the
+    // workspace root so the sub-package's manifest is never modified.
     let workspace_root = libaipm::workspace::find_workspace_root(&libaipm::fs::Real, &dir);
-    if let Some(ref ws_root) = workspace_root {
-        if ws_root != &dir {
-            tracing::info!(workspace_root = %ws_root.display(), "found workspace root");
-        }
-    }
+    let effective_dir = match workspace_root {
+        Some(ref ws_root) if ws_root != &dir => {
+            tracing::info!(workspace_root = %ws_root.display(), "found workspace root — redirecting install to workspace");
+            if package.is_some() {
+                return Err("cannot add a package from a workspace member directory; \
+                            run `aipm install <pkg>` from the workspace root instead"
+                    .into());
+            }
+            ws_root.clone()
+        },
+        _ => dir,
+    };
 
-    let plugins_dir = resolve_plugins_dir(&dir);
+    let plugins_dir = resolve_plugins_dir(&effective_dir);
     let config = libaipm::installer::pipeline::InstallConfig {
-        manifest_path: dir.join("aipm.toml"),
-        lockfile_path: dir.join("aipm.lock"),
+        manifest_path: effective_dir.join("aipm.toml"),
+        lockfile_path: effective_dir.join("aipm.lock"),
         store_path: home_store_path()?,
-        links_dir: dir.join(".aipm/links"),
+        links_dir: effective_dir.join(".aipm/links"),
         gitignore_path: plugins_dir.join(".gitignore"),
-        link_state_path: dir.join(".aipm/links.toml"),
+        link_state_path: effective_dir.join(".aipm/links.toml"),
         plugins_dir,
         workspace_root,
         locked,
@@ -529,14 +538,24 @@ fn cmd_install(package: Option<String>, locked: bool, dir: PathBuf) -> Result<()
 fn cmd_update(package: Option<String>, dir: PathBuf) -> Result<(), error::CliError> {
     let dir = resolve_dir(dir)?;
 
-    let plugins_dir = resolve_plugins_dir(&dir);
+    // Discover workspace root — redirect to it when cwd is a sub-package.
+    let workspace_root = libaipm::workspace::find_workspace_root(&libaipm::fs::Real, &dir);
+    let effective_dir = match workspace_root {
+        Some(ref ws_root) if ws_root != &dir => {
+            tracing::info!(workspace_root = %ws_root.display(), "found workspace root — redirecting update to workspace");
+            ws_root.clone()
+        },
+        _ => dir,
+    };
+
+    let plugins_dir = resolve_plugins_dir(&effective_dir);
     let config = libaipm::installer::pipeline::UpdateConfig {
-        manifest_path: dir.join("aipm.toml"),
-        lockfile_path: dir.join("aipm.lock"),
+        manifest_path: effective_dir.join("aipm.toml"),
+        lockfile_path: effective_dir.join("aipm.lock"),
         store_path: home_store_path()?,
-        links_dir: dir.join(".aipm/links"),
+        links_dir: effective_dir.join(".aipm/links"),
         gitignore_path: plugins_dir.join(".gitignore"),
-        link_state_path: dir.join(".aipm/links.toml"),
+        link_state_path: effective_dir.join(".aipm/links.toml"),
         plugins_dir,
         package,
         generated_by: format!("aipm {}", libaipm::version()),
