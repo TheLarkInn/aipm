@@ -243,11 +243,11 @@ Feature: Migrate AI tool configurations into marketplace plugins
       And the marketplace.json in "my-project" contains plugin "skill-beta"
       And the marketplace.json in "my-project" contains plugin "skill-gamma"
 
-  Rule: Prerequisites are validated
+  Rule: Auto-init when marketplace is missing
 
-    Scenario: Error when marketplace directory is missing
+    Scenario: Migrate auto-runs aipm init when .ai/ is missing
       Given an empty directory "my-project"
       And a skill "deploy" exists in "my-project"
       When the user runs "aipm migrate --source .claude" in "my-project"
-      Then the command fails
-      And the error contains "aipm init"
+      Then the command succeeds
+      And a plugin directory exists at ".ai/deploy/" in "my-project"

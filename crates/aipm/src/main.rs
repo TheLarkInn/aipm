@@ -1018,6 +1018,50 @@ fn derive_summary_sources(source: Option<&str>, scanned_dirs: &[PathBuf]) -> Vec
     }
     found.into_iter().collect()
 }
+/// Auto-run `aipm init` when the `.ai/` marketplace directory is missing.
+///
+/// Detects which engine source directories (`.claude/`, `.github/`) already
+/// exist so the scaffolded marketplace structure matches what `migrate`
+/// expects.
+fn ensure_marketplace(dir: &Path, manifest: bool) -> Result<(), error::CliError> {
+    let ai_dir = dir.join(".ai");
+    if ai_dir.exists() {
+        return Ok(());
+    }
+    let mut stderr = std::io::stderr();
+    let _ = writeln!(
+        stderr,
+        "This repository has no `.ai` folder and local marketplace, running `aipm init`"
+    );
+    let mut engines = Vec::new();
+    if dir.join(".claude").is_dir() {
+        engines.push("claude".to_string());
+    }
+    if dir.join(".github").is_dir() {
+        engines.push("copilot".to_string());
+    }
+    let flags = InitWizardFlags {
+        yes: false,
+        workspace: false,
+        marketplace: true,
+        no_starter: false,
+        engine: engines,
+    };
+    if let Err(e) = cmd_init(&flags, manifest, None, dir.to_path_buf()) {
+        let _ = writeln!(
+            stderr,
+            "Error: `aipm init` failed: {e}\n\
+             Please fix the issue above, then run:\n\
+             \n  aipm init {}\n\
+             \nOnce initialisation succeeds, re-run:\n\
+             \n  aipm migrate {}\n",
+            dir.display(),
+            dir.display(),
+        );
+        return Err(e);
+    }
+    Ok(())
+}
 
 fn cmd_migrate(
     dry_run: bool,
@@ -1029,6 +1073,9 @@ fn cmd_migrate(
     no_summary: bool,
 ) -> Result<(), error::CliError> {
     let dir = resolve_dir(dir)?;
+
+    ensure_marketplace(&dir, manifest)?;
+
     let opts =
         libaipm::migrate::Options { dir: &dir, source, dry_run, destructive, max_depth, manifest };
 
