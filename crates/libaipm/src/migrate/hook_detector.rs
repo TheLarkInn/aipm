@@ -465,6 +465,22 @@ mod tests {
     }
 
     #[test]
+    fn detect_non_object_hooks_value_returns_empty() {
+        // `hooks` present but not a JSON object — the `v.is_object()` guard fails
+        // and detect() returns no artifacts.
+        let mut fs = MockFs::new();
+        fs.exists.insert(PathBuf::from("/project/.claude/settings.json"));
+        fs.files.insert(
+            PathBuf::from("/project/.claude/settings.json"),
+            r#"{"hooks":"not-an-object"}"#.to_string(),
+        );
+
+        let detector = HookDetector;
+        let result = detector.detect(Path::new("/project/.claude"), &fs);
+        assert!(matches!(&result, Ok(v) if v.is_empty()), "expected Ok(empty), got: {result:?}");
+    }
+
+    #[test]
     fn detector_name_is_hook() {
         // Exercises the `fn name(&self) -> &'static str` branch on HookDetector,
         // which returns the detector's identifier used during migration dispatch.
