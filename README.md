@@ -16,6 +16,12 @@ It works across .NET, Python, Node.js, and Rust projects with no runtime depende
 
 ## Install
 
+### From source (all platforms)
+
+```sh
+cargo install aipm
+```
+
 ### Shell (Linux / macOS)
 
 ```sh
@@ -28,10 +34,12 @@ curl --proto '=https' --tlsv1.2 -LsSf https://github.com/thelarkinn/aipm/release
 powershell -ExecutionPolicy Bypass -c "irm https://github.com/thelarkinn/aipm/releases/latest/download/aipm-installer.ps1 | iex"
 ```
 
-> Installers are provided by [cargo-dist](https://opensource.axo.dev/cargo-dist/). Run `aipm-update` to self-update.
+> Binary installers are provided by [cargo-dist](https://opensource.axo.dev/cargo-dist/) and require a
+> [published GitHub Release](https://github.com/TheLarkInn/aipm/releases). If the installer
+> URLs return 404, install from source with `cargo install aipm` instead.
+> Once installed via cargo-dist, run `aipm-update` to self-update.
 
 ### Azure DevOps Pipeline (NuGet)
-
 For Azure DevOps pipelines that prefer NuGet over `curl | sh`, restore `aipm` from [nuget.org](https://www.nuget.org/packages/aipm) into the global packages folder and prepend the correct per-RID binary directory to `PATH`:
 
 ```yaml
