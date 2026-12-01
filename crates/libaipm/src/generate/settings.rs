@@ -40,18 +40,22 @@ pub fn write(fs: &dyn Fs, path: &Path, value: &serde_json::Value) -> std::io::Re
 
 /// Add a marketplace entry to `extraKnownMarketplaces` in settings JSON.
 ///
-/// Inserts the marketplace with the standard directory source pointing to
-/// `./.ai`.  Returns `true` if the entry was added, `false` if it already
-/// existed.
+/// `source_type` selects the source-kind label written into the entry:
+/// Claude Code uses `"directory"`, Copilot CLI uses `"local"`.
+/// Returns `true` if the entry was added, `false` if it already existed.
 ///
 /// If the root value is not an object, returns `false` without modification.
-pub fn add_known_marketplace(settings: &mut serde_json::Value, marketplace_name: &str) -> bool {
+pub fn add_known_marketplace(
+    settings: &mut serde_json::Value,
+    marketplace_name: &str,
+    source_type: &str,
+) -> bool {
     let Some(obj) = settings.as_object_mut() else {
         return false;
     };
 
     let marketplace_entry = serde_json::json!({
-        "source": { "source": "directory", "path": "./.ai" }
+        "source": { "source": source_type, "path": "./.ai" }
     });
 
     let ekm = obj
@@ -204,7 +208,7 @@ mod tests {
     #[test]
     fn add_known_marketplace_to_empty_object() {
         let mut settings = serde_json::json!({});
-        let changed = add_known_marketplace(&mut settings, "my-marketplace");
+        let changed = add_known_marketplace(&mut settings, "my-marketplace", "directory");
         assert!(changed);
 
         let ekm = settings.get("extraKnownMarketplaces");
@@ -221,13 +225,37 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn add_known_marketplace_local_source_type() {
+        let mut settings = serde_json::json!({});
+        let changed = add_known_marketplace(&mut settings, "copilot-mp", "local");
+        assert!(changed);
+
+        let entry = settings.get("extraKnownMarketplaces").and_then(|e| e.get("copilot-mp"));
+        assert!(entry.is_some());
+        assert_eq!(
+            entry
+                .and_then(|e| e.get("source"))
+                .and_then(|s| s.get("source"))
+                .and_then(serde_json::Value::as_str),
+            Some("local")
+        );
+        assert_eq!(
+            entry
+                .and_then(|e| e.get("source"))
+                .and_then(|s| s.get("path"))
+                .and_then(serde_json::Value::as_str),
+            Some("./.ai")
+        );
+    }
+
     fn add_known_marketplace_skips_duplicate() {
         let mut settings = serde_json::json!({
             "extraKnownMarketplaces": {
                 "existing": {"source": {"source": "directory", "path": "./.ai"}}
             }
         });
-        let changed = add_known_marketplace(&mut settings, "existing");
+        let changed = add_known_marketplace(&mut settings, "existing", "directory");
         assert!(!changed);
     }
 
@@ -238,7 +266,7 @@ mod tests {
                 "existing": {"source": {"source": "directory", "path": "./.ai"}}
             }
         });
-        let changed = add_known_marketplace(&mut settings, "new-one");
+        let changed = add_known_marketplace(&mut settings, "new-one", "directory");
         assert!(changed);
 
         let ekm = settings.get("extraKnownMarketplaces").and_then(serde_json::Value::as_object);
@@ -248,14 +276,14 @@ mod tests {
     #[test]
     fn add_known_marketplace_non_object_root_returns_false() {
         let mut settings = serde_json::json!([1, 2, 3]);
-        let changed = add_known_marketplace(&mut settings, "test");
+        let changed = add_known_marketplace(&mut settings, "test", "directory");
         assert!(!changed);
     }
 
     #[test]
     fn add_known_marketplace_non_object_ekm_returns_false() {
         let mut settings = serde_json::json!({"extraKnownMarketplaces": 42});
-        let changed = add_known_marketplace(&mut settings, "test");
+        let changed = add_known_marketplace(&mut settings, "test", "directory");
         assert!(!changed);
     }
 
@@ -315,7 +343,7 @@ mod tests {
         let path = Path::new("/settings.json");
 
         let mut settings = read_or_create(&fs, path).unwrap_or_default();
-        let mp_changed = add_known_marketplace(&mut settings, "local");
+        let mp_changed = add_known_marketplace(&mut settings, "local", "directory");
         let ep_changed = enable_plugin(&mut settings, "starter@local");
 
         assert!(mp_changed);
@@ -373,7 +401,7 @@ mod tests {
         fs.write_file(path, br#"{"permissions": {"allow": ["Read"]}}"#).unwrap_or_default();
 
         let mut settings = read_or_create(&fs, path).unwrap_or_default();
-        add_known_marketplace(&mut settings, "local");
+        add_known_marketplace(&mut settings, "local", "directory");
         write(&fs, path, &settings).unwrap_or_default();
 
         let content = fs.read_to_string(path).unwrap_or_default();

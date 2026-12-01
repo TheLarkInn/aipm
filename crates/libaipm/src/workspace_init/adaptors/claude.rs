@@ -56,8 +56,11 @@ impl ToolAdaptor for Adaptor {
             });
         }
 
-        let mp_changed =
-            crate::generate::settings::add_known_marketplace(&mut settings, marketplace_name);
+        let mp_changed = crate::generate::settings::add_known_marketplace(
+            &mut settings,
+            marketplace_name,
+            "directory",
+        );
 
         let ep_changed = if no_starter {
             false
