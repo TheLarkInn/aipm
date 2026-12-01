@@ -309,6 +309,52 @@ mod tests {
         cleanup(&tmp);
     }
 
+    /// Covers the `ep_changed` evaluation in `if mp_changed || ep_changed` (line 85):
+    /// when the marketplace is already registered (`mp_changed = false`) but the
+    /// starter plugin is not yet enabled (`ep_changed = true`), the short-circuit
+    /// `||` must still evaluate `ep_changed` and write the updated settings.
+    #[test]
+    fn settings_ep_changed_only_writes_settings() {
+        let tmp = make_temp_dir("ep-changed-only");
+        let _ = std::fs::create_dir_all(tmp.join(".github/copilot"));
+        // Pre-seed settings.json with the marketplace already registered
+        // but WITHOUT the starter plugin enabled.
+        let _ = std::fs::write(
+            tmp.join(".github/copilot/settings.json"),
+            br#"{"extraKnownMarketplaces":{"local-repo-plugins":{"source":{"source":"local","path":"./.ai"}}}}"#,
+        );
+
+        // Also pre-create copilot-instructions.md so we do not trigger
+        // the instructions-write path.
+        let _ = std::fs::create_dir_all(tmp.join(".github"));
+        let _ =
+            std::fs::write(tmp.join(".github/copilot-instructions.md"), b"existing instructions");
+
+        let adaptor = Adaptor;
+        let result = adaptor.apply(&tmp, false, "local-repo-plugins", &Real);
+        assert!(result.is_ok_and(|v| v), "apply must return Ok(true) when only ep_changed");
+
+        let settings = read_settings(&tmp);
+        // Marketplace should still be there (unchanged).
+        assert!(
+            settings
+                .get("extraKnownMarketplaces")
+                .and_then(|e| e.get("local-repo-plugins"))
+                .is_some(),
+            "marketplace must remain registered"
+        );
+        // Starter plugin should now be enabled.
+        assert!(
+            settings
+                .get("enabledPlugins")
+                .and_then(|e| e.get("starter-aipm-plugin@local-repo-plugins"))
+                .is_some(),
+            "starter plugin must be enabled"
+        );
+
+        cleanup(&tmp);
+    }
+
     #[test]
     fn settings_json_rejects_non_object_root() {
         let tmp = make_temp_dir("bad-json");
