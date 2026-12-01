@@ -228,6 +228,17 @@ mod tests {
     }
 
     #[test]
+    fn add_remove_list_propagate_read_errors() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let path = tmp.path().join("links.toml");
+        std::fs::write(&path, "[[link]\nNOT VALID TOML :::").expect("write");
+
+        assert!(add(FS, &path, make_entry("a", "/a")).is_err());
+        assert!(remove(FS, &path, "a").is_err());
+        assert!(list(FS, &path).is_err());
+    }
+
+    #[test]
     fn read_other_io_error_propagates() {
         let tmp = tempfile::tempdir().expect("tempdir");
         // Use a directory path as a file path — read_to_string will fail with EISDIR
