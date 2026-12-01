@@ -120,11 +120,22 @@ The typical workflow:
 Commit `aipm.lock` to version control so that CI and your teammates install identical
 versions.
 
+## Running from a workspace member
+
+When the current directory is a member of a workspace (see
+[Workspace Root Manifest](../../README.md#workspace-root-manifest)), `aipm install` and
+`aipm update` operate on the workspace root's `aipm.toml`, `aipm.lock`, and plugins
+directory. The member's own manifest is never modified.
+
+Adding a package by name is the exception: `aipm install <pkg>` from a member directory
+fails with an error. Run it from the workspace root instead.
+
 ## Error conditions
 
 | Error message | Cause | Fix |
 |---------------|-------|-----|
 | `lockfile is out of date` | `--locked` detected drift between manifest and lock | Run `aipm update` locally and commit the new `aipm.lock` |
+| `cannot add a package from a workspace member directory` | `aipm install <pkg>` was run from a workspace member | Run `aipm install <pkg>` from the workspace root |
 | `no package named '<name>' in aipm.toml` | Named package not in the manifest | Check spelling; the package must be declared in `[dependencies]` |
 | `no compatible version found for '<range>'` | Registry has no version satisfying the range | Widen the version range in `aipm.toml` or publish a newer version |
 
