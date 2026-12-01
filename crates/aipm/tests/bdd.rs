@@ -23,7 +23,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use assert_cmd::Command;
 use cucumber::{given, then, when, World};
 use libaipm::version;
 
@@ -99,7 +98,6 @@ fn run_command(world: &mut AipmWorld, full_cmd: &str, working_dir: Option<&str>)
     let parts: Vec<&str> = full_cmd.split_whitespace().collect();
     assert!(!parts.is_empty(), "empty command");
 
-    let binary = parts[0];
     let args = &parts[1..];
 
     let cwd = match working_dir {
@@ -107,8 +105,7 @@ fn run_command(world: &mut AipmWorld, full_cmd: &str, working_dir: Option<&str>)
         None => world.active_dir_path(),
     };
 
-    let mut cmd = Command::cargo_bin(binary)
-        .unwrap_or_else(|e| panic!("cargo bin '{binary}' not found: {e}"));
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_aipm"));
 
     cmd.args(args);
     cmd.current_dir(&cwd);
@@ -1005,7 +1002,7 @@ fn main() {
     // validation.feature requires `aipm validate` (not yet implemented).
     // See GitHub issues for enabling remaining feature files and directories.
     let base = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/features/manifest");
-    futures::executor::block_on(AipmWorld::cucumber().with_default_cli().filter_run(
+    futures::executor::block_on(AipmWorld::cucumber().with_default_cli().filter_run_and_exit(
         base,
         |feat, _, _| {
             let name = feat
