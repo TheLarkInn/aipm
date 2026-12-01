@@ -1146,6 +1146,7 @@ mod tests {
             "plugin/missing-manifest",
             "plugin/missing-registration",
             "plugin/required-fields",
+            "plugin/runtime-requirements",
         ];
         assert!(
             !outcome.diagnostics.iter().any(|d| new_rule_ids.contains(&d.rule_id.as_str())),

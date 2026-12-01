@@ -16,6 +16,7 @@ pub mod misplaced_features;
 pub mod plugin_missing_manifest;
 pub mod plugin_missing_registration;
 pub mod plugin_required_fields;
+pub mod plugin_runtime_requirements;
 pub(crate) mod scan;
 pub mod skill_desc_too_long;
 pub mod skill_invalid_shell;
@@ -143,7 +144,10 @@ pub(crate) fn quality_rules_for_kind(kind: &FeatureKind, config: &Config) -> Vec
             Box::new(hook_legacy_event::LegacyEventName),
             Box::new(valid_tool_name::ValidToolName),
         ],
-        FeatureKind::Plugin => vec![Box::new(broken_paths::BrokenPaths)],
+        FeatureKind::Plugin => vec![
+            Box::new(broken_paths::BrokenPaths),
+            Box::new(plugin_runtime_requirements::RuntimeRequirements),
+        ],
         FeatureKind::Marketplace => vec![
             Box::new(marketplace_source_resolve::SourceResolve),
             Box::new(marketplace_field_mismatch::FieldMismatch),
@@ -198,6 +202,7 @@ pub fn catalog() -> Vec<Box<dyn Rule>> {
         Box::new(plugin_missing_registration::MissingRegistration),
         Box::new(plugin_missing_manifest::MissingManifest),
         Box::new(plugin_required_fields::RequiredFields),
+        Box::new(plugin_runtime_requirements::RuntimeRequirements),
         Box::new(instructions_oversized::Oversized::default()),
         Box::new(MisplacedFeatures { ai_exists: true }),
         Box::new(valid_tool_name::ValidToolName),
@@ -359,6 +364,7 @@ mod tests {
         let rules = quality_rules_for_kind(&FeatureKind::Plugin, &config);
         assert!(!rules.is_empty());
         assert!(rules.iter().any(|r| r.id() == "plugin/broken-paths"));
+        assert!(rules.iter().any(|r| r.id() == "plugin/runtime-requirements"));
     }
 
     #[test]
