@@ -335,6 +335,26 @@ mod tests {
         dir
     }
 
+    /// Run a git command in `dir`, returning the `Output`.
+    /// Panics if the process cannot be spawned or exits non-zero.
+    fn run_git(args: &[&str], dir: &Path) -> std::process::Output {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.com")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.com")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out
+    }
+
     #[test]
     fn acquire_local_valid_plugin() {
         let temp = make_temp();
@@ -696,27 +716,11 @@ mod tests {
         let source_temp = make_temp();
         let src = source_temp.path();
 
-        let git = |args: &[&str]| {
-            std::process::Command::new("git")
-                .args(args)
-                .current_dir(src)
-                .env("GIT_AUTHOR_NAME", "Test")
-                .env("GIT_AUTHOR_EMAIL", "test@example.com")
-                .env("GIT_COMMITTER_NAME", "Test")
-                .env("GIT_COMMITTER_EMAIL", "test@example.com")
-                .output()
-        };
-
-        // Initialise repo; skip test if git is unavailable.
-        let Ok(init) = git(&["init", "-b", "main"]) else { return };
-        if !init.status.success() {
-            return;
-        }
+        run_git(&["init", "-b", "main"], src);
         std::fs::create_dir_all(src.join(".claude-plugin")).unwrap();
         std::fs::write(src.join(".claude-plugin/plugin.json"), "{}").unwrap();
-        git(&["add", "."]).unwrap();
-        git(&["commit", "-m", "init"]).unwrap();
-
+        run_git(&["add", "."], src);
+        run_git(&["commit", "-m", "init"], src);
         let dest_temp = make_temp();
         let git_source = crate::spec::GitSource {
             url: src.to_string_lossy().to_string(),
@@ -736,21 +740,7 @@ mod tests {
         let source_temp = make_temp();
         let src = source_temp.path();
 
-        let git = |args: &[&str]| {
-            std::process::Command::new("git")
-                .args(args)
-                .current_dir(src)
-                .env("GIT_AUTHOR_NAME", "Test")
-                .env("GIT_AUTHOR_EMAIL", "test@example.com")
-                .env("GIT_COMMITTER_NAME", "Test")
-                .env("GIT_COMMITTER_EMAIL", "test@example.com")
-                .output()
-        };
-
-        let Ok(init) = git(&["init", "-b", "main"]) else { return };
-        if !init.status.success() {
-            return;
-        }
+        run_git(&["init", "-b", "main"], src);
 
         // Create subdirectory with valid Claude plugin structure
         let sub = src.join("plugins").join("my-plugin");
@@ -758,8 +748,8 @@ mod tests {
         std::fs::write(sub.join(".claude-plugin/plugin.json"), "{}").unwrap();
         std::fs::write(sub.join("README.md"), "hello").unwrap();
 
-        git(&["add", "."]).unwrap();
-        git(&["commit", "-m", "init"]).unwrap();
+        run_git(&["add", "."], src);
+        run_git(&["commit", "-m", "init"], src);
 
         let dest_temp = make_temp();
         let sub_path = ValidatedPath::new("plugins/my-plugin").unwrap();
@@ -783,27 +773,13 @@ mod tests {
         let source_temp = make_temp();
         let src = source_temp.path();
 
-        let git = |args: &[&str]| {
-            std::process::Command::new("git")
-                .args(args)
-                .current_dir(src)
-                .env("GIT_AUTHOR_NAME", "Test")
-                .env("GIT_AUTHOR_EMAIL", "test@example.com")
-                .env("GIT_COMMITTER_NAME", "Test")
-                .env("GIT_COMMITTER_EMAIL", "test@example.com")
-                .output()
-        };
-
-        let Ok(init) = git(&["init", "-b", "main"]) else { return };
-        if !init.status.success() {
-            return;
-        }
+        run_git(&["init", "-b", "main"], src);
 
         // Only a top-level plugin — no "plugins/my-plugin" subdirectory
         std::fs::create_dir_all(src.join(".claude-plugin")).unwrap();
         std::fs::write(src.join(".claude-plugin/plugin.json"), "{}").unwrap();
-        git(&["add", "."]).unwrap();
-        git(&["commit", "-m", "init"]).unwrap();
+        run_git(&["add", "."], src);
+        run_git(&["commit", "-m", "init"], src);
 
         let dest_temp = make_temp();
         let sub_path = ValidatedPath::new("nonexistent-subdir").unwrap();
@@ -834,55 +810,21 @@ mod tests {
         // --- build the submodule repo ----------------------------------------
         let sub_temp = make_temp();
         let sub_src = sub_temp.path();
+        run_git(&["init", "-b", "main"], sub_src);
 
-        let sub_git = |args: &[&str]| {
-            std::process::Command::new("git")
-                .args(args)
-                .current_dir(sub_src)
-                .env("GIT_AUTHOR_NAME", "Test")
-                .env("GIT_AUTHOR_EMAIL", "test@example.com")
-                .env("GIT_COMMITTER_NAME", "Test")
-                .env("GIT_COMMITTER_EMAIL", "test@example.com")
-                .output()
-        };
-
-        let Ok(init) = sub_git(&["init", "-b", "main"]) else { return };
-        if !init.status.success() {
-            return;
-        }
         std::fs::write(sub_src.join("stub.txt"), "stub").unwrap_or_else(|_| {});
-        let _ = sub_git(&["add", "."]);
-        let _ = sub_git(&["commit", "-m", "stub"]);
+        run_git(&["add", "."], sub_src);
+        run_git(&["commit", "-m", "stub"], sub_src);
 
-        // Capture the submodule HEAD SHA for the gitlink entry.
-        let sha_output = sub_git(&["rev-parse", "HEAD"]).unwrap_or_else(|_| std::process::abort());
-        if !sha_output.status.success() {
-            return;
-        }
+        let sha_output = run_git(&["rev-parse", "HEAD"], sub_src);
         let sub_sha = String::from_utf8_lossy(&sha_output.stdout).trim().to_string();
-        if sub_sha.is_empty() {
-            return;
-        }
+        assert!(!sub_sha.is_empty(), "git rev-parse HEAD returned empty SHA");
 
         // --- build the parent repo with a manual submodule entry -------------
         let parent_temp = make_temp();
         let parent_src = parent_temp.path();
 
-        let parent_git = |args: &[&str]| {
-            std::process::Command::new("git")
-                .args(args)
-                .current_dir(parent_src)
-                .env("GIT_AUTHOR_NAME", "Test")
-                .env("GIT_AUTHOR_EMAIL", "test@example.com")
-                .env("GIT_COMMITTER_NAME", "Test")
-                .env("GIT_COMMITTER_EMAIL", "test@example.com")
-                .output()
-        };
-
-        let Ok(init) = parent_git(&["init", "-b", "main"]) else { return };
-        if !init.status.success() {
-            return;
-        }
+        run_git(&["init", "-b", "main"], parent_src);
 
         // Write .gitmodules so git knows where the submodule lives.
         let gitmodules = format!(
@@ -893,18 +835,10 @@ mod tests {
 
         // Register the gitlink (mode 160000) directly in the index.
         let cacheinfo = format!("160000,{sub_sha},plugins/empty-plugin");
-        let Ok(idx) = parent_git(&["update-index", "--add", "--cacheinfo", &cacheinfo]) else {
-            return;
-        };
-        if !idx.status.success() {
-            return;
-        }
+        run_git(&["update-index", "--add", "--cacheinfo", &cacheinfo], parent_src);
 
-        let _ = parent_git(&["add", ".gitmodules"]);
-        let Ok(commit) = parent_git(&["commit", "-m", "add submodule"]) else { return };
-        if !commit.status.success() {
-            return;
-        }
+        run_git(&["add", ".gitmodules"], parent_src);
+        run_git(&["commit", "-m", "add submodule"], parent_src);
 
         // --- clone the parent (no --recurse-submodules) ----------------------
         // git creates plugins/empty-plugin/ as an empty directory because the
@@ -933,25 +867,11 @@ mod tests {
         let source_temp = make_temp();
         let src = source_temp.path();
 
-        let git = |args: &[&str]| {
-            std::process::Command::new("git")
-                .args(args)
-                .current_dir(src)
-                .env("GIT_AUTHOR_NAME", "Test")
-                .env("GIT_AUTHOR_EMAIL", "test@example.com")
-                .env("GIT_COMMITTER_NAME", "Test")
-                .env("GIT_COMMITTER_EMAIL", "test@example.com")
-                .output()
-        };
-
-        let Ok(init) = git(&["init", "-b", "main"]) else { return };
-        if !init.status.success() {
-            return;
-        }
+        run_git(&["init", "-b", "main"], src);
         std::fs::create_dir_all(src.join(".claude-plugin")).unwrap();
         std::fs::write(src.join(".claude-plugin/plugin.json"), "{}").unwrap();
-        git(&["add", "."]).unwrap();
-        git(&["commit", "-m", "init"]).unwrap();
+        run_git(&["add", "."], src);
+        run_git(&["commit", "-m", "init"], src);
 
         let dest_temp = make_temp();
         let git_source = crate::spec::GitSource {
@@ -976,46 +896,18 @@ mod tests {
         let real_temp = make_temp();
         let real_src = real_temp.path();
 
-        let real_git = |args: &[&str]| {
-            std::process::Command::new("git")
-                .args(args)
-                .current_dir(real_src)
-                .env("GIT_AUTHOR_NAME", "Test")
-                .env("GIT_AUTHOR_EMAIL", "test@example.com")
-                .env("GIT_COMMITTER_NAME", "Test")
-                .env("GIT_COMMITTER_EMAIL", "test@example.com")
-                .output()
-        };
-
-        let Ok(init) = real_git(&["init", "-b", "main"]) else { return };
-        if !init.status.success() {
-            return;
-        }
+        run_git(&["init", "-b", "main"], real_src);
         std::fs::create_dir_all(real_src.join(".claude-plugin")).unwrap();
         std::fs::write(real_src.join(".claude-plugin/plugin.json"), "{}").unwrap();
         std::fs::write(real_src.join("REAL.md"), "real plugin").unwrap();
-        real_git(&["add", "."]).unwrap();
-        real_git(&["commit", "-m", "real"]).unwrap();
+        run_git(&["add", "."], real_src);
+        run_git(&["commit", "-m", "real"], real_src);
 
         // Build the "stub" plugin repo that redirects to the real plugin.
         let stub_temp = make_temp();
         let stub_src = stub_temp.path();
 
-        let stub_git = |args: &[&str]| {
-            std::process::Command::new("git")
-                .args(args)
-                .current_dir(stub_src)
-                .env("GIT_AUTHOR_NAME", "Test")
-                .env("GIT_AUTHOR_EMAIL", "test@example.com")
-                .env("GIT_COMMITTER_NAME", "Test")
-                .env("GIT_COMMITTER_EMAIL", "test@example.com")
-                .output()
-        };
-
-        let Ok(stub_init) = stub_git(&["init", "-b", "main"]) else { return };
-        if !stub_init.status.success() {
-            return;
-        }
+        run_git(&["init", "-b", "main"], stub_src);
         // Valid plugin structure so acquire_git can validate it.
         std::fs::create_dir_all(stub_src.join(".claude-plugin")).unwrap();
         std::fs::write(stub_src.join(".claude-plugin/plugin.json"), "{}").unwrap();
@@ -1026,9 +918,8 @@ mod tests {
             real_src.display()
         );
         std::fs::write(stub_src.join("aipm.toml"), &redirect_toml).unwrap();
-        stub_git(&["add", "."]).unwrap();
-        stub_git(&["commit", "-m", "stub"]).unwrap();
-
+        run_git(&["add", "."], stub_src);
+        run_git(&["commit", "-m", "stub"], stub_src);
         let dest_temp = make_temp();
         let git_source = crate::spec::GitSource {
             url: stub_src.to_string_lossy().to_string(),
@@ -1052,21 +943,7 @@ mod tests {
         let repo_temp = make_temp();
         let repo_src = repo_temp.path();
 
-        let git = |args: &[&str]| {
-            std::process::Command::new("git")
-                .args(args)
-                .current_dir(repo_src)
-                .env("GIT_AUTHOR_NAME", "Test")
-                .env("GIT_AUTHOR_EMAIL", "test@example.com")
-                .env("GIT_COMMITTER_NAME", "Test")
-                .env("GIT_COMMITTER_EMAIL", "test@example.com")
-                .output()
-        };
-
-        let Ok(init) = git(&["init", "-b", "main"]) else { return };
-        if !init.status.success() {
-            return;
-        }
+        run_git(&["init", "-b", "main"], repo_src);
         // Valid plugin structure.
         std::fs::create_dir_all(repo_src.join(".claude-plugin")).unwrap();
         std::fs::write(repo_src.join(".claude-plugin/plugin.json"), "{}").unwrap();
@@ -1077,8 +954,8 @@ mod tests {
             repo_src.display()
         );
         std::fs::write(repo_src.join("aipm.toml"), &redirect_toml).unwrap();
-        git(&["add", "."]).unwrap();
-        git(&["commit", "-m", "loop"]).unwrap();
+        run_git(&["add", "."], repo_src);
+        run_git(&["commit", "-m", "loop"], repo_src);
 
         let dest_temp = make_temp();
         let git_source = crate::spec::GitSource {
@@ -1102,26 +979,12 @@ mod tests {
         let source_temp = make_temp();
         let src = source_temp.path();
 
-        let git = |args: &[&str]| {
-            std::process::Command::new("git")
-                .args(args)
-                .current_dir(src)
-                .env("GIT_AUTHOR_NAME", "Test")
-                .env("GIT_AUTHOR_EMAIL", "test@example.com")
-                .env("GIT_COMMITTER_NAME", "Test")
-                .env("GIT_COMMITTER_EMAIL", "test@example.com")
-                .output()
-        };
-
-        let Ok(init) = git(&["init", "-b", "main"]) else { return };
-        if !init.status.success() {
-            return;
-        }
+        run_git(&["init", "-b", "main"], src);
 
         // Commit a regular file at the subpath location (not a directory)
         std::fs::write(src.join("my-plugin"), "not a directory").unwrap();
-        git(&["add", "."]).unwrap();
-        git(&["commit", "-m", "init"]).unwrap();
+        run_git(&["add", "."], src);
+        run_git(&["commit", "-m", "init"], src);
 
         let dest_temp = make_temp();
         let sub_path = ValidatedPath::new("my-plugin").unwrap();
