@@ -547,8 +547,7 @@ mod tests {
             Policy::CacheNoRefresh,
         ] {
             let s = policy.to_string();
-            let Ok(parsed) = s.parse::<Policy>() else { continue };
-            let parsed: Policy = parsed;
+            let parsed: Policy = s.parse::<Policy>().unwrap_or_default();
             assert_eq!(policy, parsed);
         }
     }
@@ -676,7 +675,7 @@ mod tests {
 
         // Manually set last_accessed to the past
         let _ = cache.with_index(|index| {
-            if let Some(entry) = index.entries.get_mut("old-spec") {
+            for entry in index.entries.values_mut() {
                 entry.last_accessed = 0;
             }
         });
@@ -772,7 +771,7 @@ mod tests {
 
         // Set last_accessed to the distant past
         let _ = cache.with_index(|index| {
-            if let Some(entry) = index.entries.get_mut(spec) {
+            for entry in index.entries.values_mut() {
                 entry.last_accessed = 0;
             }
         });
@@ -843,7 +842,7 @@ mod tests {
 
         // Remove the cached directory to simulate corruption
         let index = cache.read_index().unwrap_or_default();
-        if let Some(entry) = index.entries.get("spec") {
+        for entry in index.entries.values() {
             let dir = cache.entries_dir().join(&entry.dir_name);
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -860,7 +859,7 @@ mod tests {
 
         // Remove the cached directory
         let index = cache.read_index().unwrap_or_default();
-        if let Some(entry) = index.entries.get("spec") {
+        for entry in index.entries.values() {
             let dir = cache.entries_dir().join(&entry.dir_name);
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -899,7 +898,7 @@ mod tests {
 
         // Remove directory
         let index = cache.read_index().unwrap_or_default();
-        if let Some(entry) = index.entries.get("spec") {
+        for entry in index.entries.values() {
             let dir = cache.entries_dir().join(&entry.dir_name);
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -971,7 +970,7 @@ mod tests {
 
         // Set last_accessed to past AND remove the directory
         let _ = cache.with_index(|index| {
-            if let Some(entry) = index.entries.get_mut("old") {
+            for entry in index.entries.values_mut() {
                 entry.last_accessed = 0;
                 // Remove the actual directory so GC tries to remove a non-existent dir
                 let dir = temp.path().join("cache/entries").join(&entry.dir_name);
@@ -995,6 +994,18 @@ mod tests {
         let result = cache.get("some-spec");
         assert!(result.is_ok());
         assert!(result.unwrap_or(Some(PathBuf::new())).is_none());
+    }
+
+    #[test]
+    fn get_with_corrupt_index_returns_parse_error() {
+        let (_temp, cache) = test_cache(Policy::Auto);
+        let _ = cache.ensure_dirs();
+        std::fs::write(cache.index_path(), "not-valid-json{{{").unwrap_or_else(|_| {});
+
+        let result = cache.get("some-spec");
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        assert!(matches!(err, Error::IndexParse { .. }), "expected IndexParse error, got: {err}",);
     }
 
     #[test]
