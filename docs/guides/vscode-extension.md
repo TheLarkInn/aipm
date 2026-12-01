@@ -74,6 +74,10 @@ The language server attaches to these file patterns:
 | `**/*.instructions.md` | Scoped instruction files (e.g. `frontend.instructions.md`) |
 | `.github/copilot-instructions.md` | GitHub Copilot repository-level instructions |
 
+### `aipm.toml` syntax highlighting
+
+The extension registers an `aipm-toml` language for files named `aipm.toml`, with its own TextMate grammar (`source.aipm-toml`) and bracket/comment configuration. No additional extension is needed for highlighting.
+
 ### `aipm.toml` schema validation
 
 The extension registers a JSON Schema for `aipm.toml` via the `tomlValidation` contribution point. If you have the [Even Better TOML](https://marketplace.visualstudio.com/items?itemName=tamasfe.even-better-toml) or [Taplo](https://marketplace.visualstudio.com/items?itemName=tamasfe.taplo) extension installed, you get:
