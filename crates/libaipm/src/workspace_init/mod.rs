@@ -1223,6 +1223,14 @@ mod tests {
             "# user-managed instructions\n",
         )
         .is_ok());
+        // Pre-create .github/copilot/settings.json so the Copilot adaptor
+        // also returns Ok(false).
+        let copilot_settings_dir = tmp.join(".github/copilot");
+        std::fs::create_dir_all(&copilot_settings_dir).ok();
+        std::fs::write(
+            copilot_settings_dir.join("settings.json"),
+            r#"{"extraKnownMarketplaces":{"local-repo-plugins":{"source":{"source":"local","path":"./.ai"}}},"enabledPlugins":{"starter-aipm-plugin@local-repo-plugins":true}}"#,
+        ).ok();
 
         let adaptors = default_adaptors();
         let opts = Options {
@@ -1665,6 +1673,11 @@ mod tests {
         let github_dir = tmp.join(".github");
         std::fs::create_dir_all(&github_dir).ok();
         std::fs::write(github_dir.join("copilot-instructions.md"), b"# user content\n").ok();
+        std::fs::create_dir_all(github_dir.join("copilot")).ok();
+        std::fs::write(
+            github_dir.join("copilot/settings.json"),
+            r#"{"extraKnownMarketplaces":{"local-repo-plugins":{"source":{"source":"local","path":"./.ai"}}},"enabledPlugins":{"starter-aipm-plugin@local-repo-plugins":true}}"#,
+        ).ok();
 
         let opts = Options {
             dir: &tmp,
@@ -1737,6 +1750,11 @@ mod tests {
         let github_dir = tmp.join(".github");
         std::fs::create_dir_all(&github_dir).ok();
         std::fs::write(github_dir.join("copilot-instructions.md"), b"# user content\n").ok();
+        std::fs::create_dir_all(github_dir.join("copilot")).ok();
+        std::fs::write(
+            github_dir.join("copilot/settings.json"),
+            r#"{"extraKnownMarketplaces":{"local-repo-plugins":{"source":{"source":"local","path":"./.ai"}}},"enabledPlugins":{"starter-aipm-plugin@local-repo-plugins":true}}"#,
+        ).ok();
 
         let adaptors = default_adaptors();
         let opts = Options {
@@ -2275,6 +2293,11 @@ mod tests {
         let github_dir = tmp.join(".github");
         std::fs::create_dir_all(&github_dir).ok();
         std::fs::write(github_dir.join("copilot-instructions.md"), b"# existing").ok();
+        std::fs::create_dir_all(github_dir.join("copilot")).ok();
+        std::fs::write(
+            github_dir.join("copilot/settings.json"),
+            r#"{"extraKnownMarketplaces":{"local-repo-plugins":{"source":{"source":"local","path":"./.ai"}}},"enabledPlugins":{"starter-aipm-plugin@local-repo-plugins":true}}"#,
+        ).ok();
 
         let adaptors = default_adaptors();
         let opts = Options {
