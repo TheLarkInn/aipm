@@ -40,6 +40,9 @@ impl Detector for CopilotAgentDetector {
             }
 
             let is_agent_md = has_agent_md_suffix(&entry.name);
+            // Stem is guaranteed non-empty: has_agent_md_suffix requires len > 9
+            // (so the agent.md prefix has ≥1 char), and file_stem() is always Some
+            // for filenames whose extension() returned Some.
             let stem = if is_agent_md {
                 entry.name[..entry.name.len() - ".agent.md".len()].to_string()
             } else {
@@ -57,24 +60,21 @@ impl Detector for CopilotAgentDetector {
             }
         }
 
+        let mut sorted_entries: Vec<(String, (PathBuf, String))> = by_name.into_iter().collect();
+        sorted_entries.sort_by(|(a, _), (b, _)| a.cmp(b));
+
         let mut artifacts = Vec::new();
-        let mut sorted_names: Vec<String> = by_name.keys().cloned().collect();
-        sorted_names.sort();
 
-        for name_key in sorted_names {
-            let Some((agent_path, _filename)) = by_name.get(&name_key) else {
-                continue;
-            };
-
-            let content = fs.read_to_string(agent_path)?;
-            let metadata = super::skill_common::parse_frontmatter(&content, agent_path)?;
+        for (name_key, (agent_path, _filename)) in sorted_entries {
+            let content = fs.read_to_string(&agent_path)?;
+            let metadata = super::skill_common::parse_frontmatter(&content, &agent_path)?;
 
             let name = metadata.name.clone().unwrap_or_else(|| name_key.clone());
 
             artifacts.push(Artifact {
                 kind: ArtifactKind::Agent,
                 name,
-                source_path: agent_path.clone(),
+                source_path: agent_path,
                 files: Vec::new(),
                 referenced_scripts: extract_script_references(
                     &content,
@@ -412,10 +412,9 @@ mod tests {
 
     #[test]
     fn empty_name_entry_is_skipped() {
-        // An entry whose name is "" produces an empty stem (Path::new("").file_stem()
-        // returns None → map_or_else gives ""), so `if stem.is_empty() { continue; }` fires.
-        // The empty-named entry must be silently skipped; a valid sibling agent is still
-        // detected normally.
+        // An entry with name "" is filtered out by the extension check
+        // (Path::new("").extension() returns None), so it never reaches
+        // stem computation. A valid sibling agent is still detected normally.
         let mut fs = MockFs::new();
         fs.exists.insert(PathBuf::from("/src/agents"));
         fs.dirs
