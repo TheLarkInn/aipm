@@ -604,10 +604,9 @@ fn generate_agent_template() -> String {
      name: marketplace-scanner\n\
      description: Scan and explain the contents of the .ai/ marketplace directory. Use when the user wants to understand what plugins, skills, agents, or hooks are installed locally.\n\
      tools:\n\
-     \x20 - Read\n\
-     \x20 - Glob\n\
-     \x20 - Grep\n\
-     \x20 - LS\n\
+     \x20 - bash\n\
+     \x20 - glob\n\
+     \x20 - grep\n\
      ---\n\
      \n\
      # Marketplace Scanner\n\
@@ -980,10 +979,9 @@ mod tests {
         assert!(content.contains("name:"));
         assert!(content.contains("description:"));
         assert!(content.contains("tools:"));
-        assert!(content.contains("- Read"));
-        assert!(content.contains("- Glob"));
-        assert!(content.contains("- Grep"));
-        assert!(content.contains("- LS"));
+        assert!(content.contains("- bash"));
+        assert!(content.contains("- glob"));
+        assert!(content.contains("- grep"));
     }
 
     #[test]
