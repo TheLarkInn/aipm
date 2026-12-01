@@ -24,10 +24,16 @@ tokio = { workspace = true }
 tower-lsp = { workspace = true }
 
 [dev-dependencies]
+cucumber = { workspace = true }
+futures = { workspace = true }
 assert_cmd = { workspace = true }
 predicates = { workspace = true }
 tempfile = { workspace = true }
 insta = { workspace = true }
+
+[[test]]
+name = "bdd"
+harness = false
 
 [lints]
 workspace = true
