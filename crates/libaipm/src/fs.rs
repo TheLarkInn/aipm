@@ -504,20 +504,51 @@ mod tests {
         assert!(file.exists());
     }
 
+    /// Records `Fs` calls so tests can check which operations ran, without
+    /// touching the real filesystem or the process-wide current directory.
+    #[derive(Default)]
+    struct RecordingFs {
+        calls: std::sync::Mutex<Vec<(&'static str, std::path::PathBuf)>>,
+    }
+
+    impl RecordingFs {
+        fn record(&self, op: &'static str, path: &Path) -> std::io::Result<()> {
+            self.calls
+                .lock()
+                .map_err(|_| std::io::Error::other("poisoned"))?
+                .push((op, path.to_path_buf()));
+            Ok(())
+        }
+    }
+
+    impl Fs for RecordingFs {
+        fn exists(&self, _: &Path) -> bool {
+            false
+        }
+        fn create_dir_all(&self, path: &Path) -> std::io::Result<()> {
+            self.record("create_dir_all", path)
+        }
+        fn write_file(&self, path: &Path, _: &[u8]) -> std::io::Result<()> {
+            self.record("write_file", path)
+        }
+        fn read_to_string(&self, _: &Path) -> std::io::Result<String> {
+            Ok(String::new())
+        }
+        fn read_dir(&self, _: &Path) -> std::io::Result<Vec<DirEntry>> {
+            Ok(Vec::new())
+        }
+    }
+
     #[test]
     fn write_file_with_parents_empty_parent_skips_create_dir_all() {
-        // When path has a bare filename (parent = Some("")), create_dir_all must
-        // NOT be called. Use a CWD-change guarded by a mutex so parallel tests
-        // don't interfere, and call through Real so LLVM coverage registers it.
-        static CWD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _guard = CWD_LOCK.lock().expect("CWD_LOCK");
-        let tmp = tempfile::tempdir().expect("tempdir");
-        let orig = std::env::current_dir().expect("current_dir");
-        std::env::set_current_dir(tmp.path()).expect("set_current_dir");
-        let result = Real.write_file_with_parents(Path::new("bare_file.txt"), b"data");
-        std::env::set_current_dir(&orig).expect("restore current_dir");
-        assert!(result.is_ok());
-        assert!(tmp.path().join("bare_file.txt").exists());
+        // A bare filename has parent Some(""), so create_dir_all must NOT be
+        // called. Do not use std::env::set_current_dir here: the cwd is
+        // process-wide and races with tests that spawn child processes
+        // (e.g. `git clone` in acquirer::tests).
+        let rec = RecordingFs::default();
+        assert!(rec.write_file_with_parents(Path::new("bare_file.txt"), b"data").is_ok());
+        let expected = vec![("write_file", std::path::PathBuf::from("bare_file.txt"))];
+        assert_eq!(rec.calls.into_inner().expect("lock"), expected);
     }
 
     // ---- read_or_default tests (JSON) ----
