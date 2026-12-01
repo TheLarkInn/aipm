@@ -134,6 +134,23 @@ mod tests {
     }
 
     #[test]
+    fn take_skipped_returns_empty_when_mutex_poisoned() {
+        let shared: Arc<Mutex<Vec<SkipReason>>> =
+            Arc::new(Mutex::new(vec![SkipReason::SkipDirByName {
+                path: PathBuf::from("x"),
+                name: "x".to_string(),
+            }]));
+        let for_thread = Arc::clone(&shared);
+        let joined = std::thread::spawn(move || {
+            let _guard = for_thread.lock();
+            std::panic::resume_unwind(Box::new("poison"));
+        })
+        .join();
+        assert!(joined.is_err());
+        assert!(take_skipped(&shared).is_empty());
+    }
+
+    #[test]
     fn empty_dir_returns_empty_files() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let root = tmp.path();
