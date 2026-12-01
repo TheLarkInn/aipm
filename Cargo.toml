@@ -81,7 +81,6 @@ ignore = "0.4"
 glob = "0.3"
 
 # Data-parallel iteration
-rayon = "1"
 
 # Diagnostic rendering (lint display UX)
 annotate-snippets = "0.11"

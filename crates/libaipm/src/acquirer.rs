@@ -855,8 +855,7 @@ mod tests {
         let _ = sub_git(&["commit", "-m", "stub"]);
 
         // Capture the submodule HEAD SHA for the gitlink entry.
-        let sha_output =
-            sub_git(&["rev-parse", "HEAD"]).unwrap_or_else(|_| return std::process::abort());
+        let sha_output = sub_git(&["rev-parse", "HEAD"]).unwrap_or_else(|_| std::process::abort());
         if !sha_output.status.success() {
             return;
         }
