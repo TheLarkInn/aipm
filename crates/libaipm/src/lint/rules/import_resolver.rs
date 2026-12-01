@@ -256,7 +256,7 @@ mod tests {
 
     #[test]
     fn path_traversal_in_at_import_rejected() {
-        let mut fs = make_fs_with_file("CLAUDE.md", "@../../etc/passwd.md\ntext");
+        let fs = make_fs_with_file("CLAUDE.md", "@../../etc/passwd.md\ntext");
         let path = PathBuf::from("CLAUDE.md");
         let mut visited = HashSet::new();
         let (lines, _) = resolve_imports(&path, &fs, &mut visited);
@@ -266,7 +266,7 @@ mod tests {
 
     #[test]
     fn absolute_path_in_at_import_rejected() {
-        let mut fs = make_fs_with_file("CLAUDE.md", "@/etc/passwd.md\ntext");
+        let fs = make_fs_with_file("CLAUDE.md", "@/etc/passwd.md\ntext");
         let path = PathBuf::from("CLAUDE.md");
         let mut visited = HashSet::new();
         let (lines, _) = resolve_imports(&path, &fs, &mut visited);
@@ -293,7 +293,7 @@ mod tests {
 
     #[test]
     fn missing_import_target_silently_skipped() {
-        let mut fs = make_fs_with_file("CLAUDE.md", "@nonexistent.md\ntext");
+        let fs = make_fs_with_file("CLAUDE.md", "@nonexistent.md\ntext");
         let path = PathBuf::from("CLAUDE.md");
         let mut visited = HashSet::new();
         let (lines, _) = resolve_imports(&path, &fs, &mut visited);

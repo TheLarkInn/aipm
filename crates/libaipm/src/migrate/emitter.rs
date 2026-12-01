@@ -3533,7 +3533,7 @@ mod tests {
         // Extension artifact has two files: config.json (written from raw_content)
         // and index.js (missing from fs). The missing-file Err branch in
         // emit_extension_files should be hit and the function should still succeed.
-        let mut fs = MockFs::new();
+        let fs = MockFs::new();
         // Only index.js is NOT inserted into the mock fs — simulating an unreadable file.
         // config.json is handled via raw_content and skipped in the copy loop.
         let artifact = Artifact {
@@ -3729,7 +3729,7 @@ mod tests {
     fn emit_skill_files_returns_error_on_read_failure() {
         // Skill file is "regular" (is_file returns true via fail_read_path) but
         // read_to_string fails → the read map_err closure body executes.
-        let mut fs = MockFs::new();
+        let fs = MockFs::new();
         let skill_md = PathBuf::from("/src/skills/deploy/SKILL.md");
         fs.set_fail_read(skill_md);
 

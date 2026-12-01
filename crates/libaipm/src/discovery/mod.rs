@@ -156,7 +156,6 @@ mod tests {
             .iter()
             .filter_map(|r| match r {
                 SkipReason::SkipDirByName { name, .. } => Some(name.as_str()),
-                _ => None,
             })
             .collect();
         assert!(names.contains(&"node_modules"));
