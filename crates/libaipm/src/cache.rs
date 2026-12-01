@@ -711,6 +711,32 @@ mod tests {
     }
 
     #[test]
+    fn put_replaces_entry_when_old_dir_already_missing() {
+        let (temp, cache) = test_cache(Policy::Auto);
+        let spec = "missing-old-dir-spec";
+
+        let src1 = temp.path().join("src1");
+        std::fs::create_dir_all(&src1).unwrap_or_else(|_| {});
+        std::fs::write(src1.join("version.txt"), "v1").unwrap_or_else(|_| {});
+        let dir1 = cache.put(spec, &src1, None).unwrap_or_else(|_| PathBuf::new());
+        assert!(dir1.exists());
+
+        // Simulate the old directory having been removed out-of-band.
+        std::fs::remove_dir_all(&dir1).unwrap_or_else(|_| {});
+        assert!(!dir1.exists());
+
+        let src2 = temp.path().join("src2");
+        std::fs::create_dir_all(&src2).unwrap_or_else(|_| {});
+        std::fs::write(src2.join("version.txt"), "v2").unwrap_or_else(|_| {});
+        let result = cache.put(spec, &src2, None);
+
+        assert!(result.is_ok());
+        let dir2 = result.unwrap_or_else(|_| PathBuf::new());
+        assert!(dir2.exists());
+        assert_ne!(dir1, dir2);
+    }
+
+    #[test]
     fn gc_removes_unreferenced_directories() {
         let temp = make_temp();
         let mut cache = Cache::with_root(temp.path().join("cache"), Policy::Auto);
