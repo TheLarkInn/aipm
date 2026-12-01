@@ -833,6 +833,18 @@ mod tests {
         assert_eq!(index.entries.get("spec").and_then(|e| e.ttl_secs), None);
     }
 
+    #[test]
+    fn index_mutators_ignore_unknown_spec_key() {
+        let (_temp, cache) = test_cache(Policy::Auto);
+
+        assert!(cache.mark_installed("missing", true).is_ok());
+        assert!(cache.set_entry_ttl("missing", Some(60)).is_ok());
+        assert!(cache.touch_entry("missing").is_ok());
+
+        let index = cache.read_index().unwrap_or_default();
+        assert!(index.entries.is_empty());
+    }
+
     // ---- Additional coverage tests ----
 
     #[test]
