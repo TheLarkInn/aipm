@@ -567,6 +567,17 @@ mod tests {
     }
 
     #[test]
+    fn write_file_with_parents_non_empty_parent_calls_create_dir_all() {
+        let rec = RecordingFs::default();
+        assert!(rec.write_file_with_parents(Path::new("some_dir/file.txt"), b"data").is_ok());
+        let expected = vec![
+            ("create_dir_all", std::path::PathBuf::from("some_dir")),
+            ("write_file", std::path::PathBuf::from("some_dir/file.txt")),
+        ];
+        assert_eq!(rec.calls.into_inner().expect("lock"), expected);
+    }
+
+    #[test]
     fn write_file_with_parents_propagates_create_dir_all_error() {
         // Exercise the Err branch of create_dir_all(parent)? inside
         // write_file_with_parents using a path whose parent cannot be created.
