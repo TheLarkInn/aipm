@@ -24,4 +24,17 @@ pub enum Error {
     /// Resolution failed.
     #[error("resolution error: {0}")]
     Resolution(String),
+
+    /// Package integrity verification failed.
+    #[error("integrity check failed for {name}@{version}: expected {expected}, got {actual}")]
+    IntegrityCheckFailed {
+        /// The package name.
+        name: String,
+        /// The package version.
+        version: String,
+        /// The expected checksum.
+        expected: String,
+        /// The actual computed checksum.
+        actual: String,
+    },
 }
