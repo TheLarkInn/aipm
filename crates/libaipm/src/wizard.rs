@@ -537,4 +537,32 @@ mod tests {
         let answers = execute_prompts_with(&steps, &backend).unwrap_or_default();
         assert_eq!(answers, vec![PromptAnswer::MultiSelected(vec![0])]);
     }
+
+    #[test]
+    fn text_prompt_no_validator_with_validators_enabled() {
+        let backend = MockBackend::with_text("anything", true);
+        let steps = [PromptStep {
+            label: "Name",
+            kind: PromptKind::Text { placeholder: "ph".into(), validate: false },
+            help: None,
+        }];
+        let answers = execute_prompts_with(&steps, &backend).unwrap_or_default();
+        assert_eq!(answers, vec![PromptAnswer::Text("anything".into())]);
+    }
+
+    #[test]
+    fn multi_select_no_validator_with_validators_enabled() {
+        let backend = MockBackend::with_multi_select(vec!["a".into()], true);
+        let steps = [PromptStep {
+            label: "Pick",
+            kind: PromptKind::MultiSelect {
+                options: vec!["a", "b"],
+                defaults: vec![false, false],
+                min_selections: 0,
+            },
+            help: None,
+        }];
+        let answers = execute_prompts_with(&steps, &backend).unwrap_or_default();
+        assert_eq!(answers, vec![PromptAnswer::MultiSelected(vec![0])]);
+    }
 }
