@@ -197,6 +197,9 @@ impl<'a> Solver<'a> {
 
             // Check if any activated version for this name satisfies the requirement
             if self.find_unified(&dep.name, &req) {
+                // Features are additive: merge newly requested features into the
+                // already-activated package and queue any optional deps they unlock.
+                self.merge_features(&dep, &mut queue);
                 continue;
             }
 
@@ -218,6 +221,57 @@ impl<'a> Solver<'a> {
     /// Check if any activated version for `name` satisfies `req`.
     fn find_unified(&self, name: &str, req: &Requirement) -> bool {
         self.activated.iter().any(|((n, _), pkg)| n == name && req.matches(&pkg.version))
+    }
+
+    /// Merge features from `dep` into the already-activated package, queuing
+    /// any optional transitive dependencies that the newly activated features
+    /// unlock.
+    fn merge_features(&mut self, dep: &Dependency, queue: &mut Vec<Dependency>) {
+        let Some(key) = self.activated.keys().find(|(n, _)| *n == dep.name).cloned() else {
+            return;
+        };
+
+        let feature_defs = self.registry.get_metadata(&dep.name).ok().and_then(|meta| {
+            let pkg = self.activated.get(&key)?;
+            meta.versions.into_iter().find(|v| v.vers == pkg.version.to_string())
+        });
+
+        let (registry_features, registry_deps) = feature_defs.as_ref().map_or_else(
+            || (BTreeMap::new(), Vec::new()),
+            |ve| (ve.features.clone(), ve.deps.clone()),
+        );
+
+        let new_active = compute_active_features(dep, &registry_features);
+
+        let Some(pkg) = self.activated.get_mut(&key) else {
+            return;
+        };
+        let before_len = pkg.features.len();
+        pkg.features.extend(new_active);
+
+        if pkg.features.len() == before_len {
+            return;
+        }
+
+        let activated_optional = collect_feature_deps(&pkg.features, &registry_features);
+
+        for opt_dep in &activated_optional {
+            if pkg.dependencies.contains(opt_dep) {
+                continue;
+            }
+            if let Some(rd) = registry_deps.iter().find(|d| d.name == *opt_dep && d.optional) {
+                pkg.dependencies.push(opt_dep.clone());
+                let mut trans = Dependency {
+                    name: rd.name.clone(),
+                    req: rd.req.clone(),
+                    source: dep.name.clone(),
+                    features: rd.features.clone(),
+                    default_features: rd.default_features,
+                };
+                overrides::apply(std::slice::from_mut(&mut trans), &self.override_rules);
+                queue.push(trans);
+            }
+        }
     }
 
     /// Try to activate a candidate, backtracking on same-major conflict.
@@ -378,6 +432,16 @@ impl<'a> Solver<'a> {
                 })));
             }
 
+            // Features are additive: merge the transitive dep's features
+            // into the already-activated package.
+            let merge_dep = Dependency {
+                name: trans_dep.name.clone(),
+                req: trans_dep.req.clone(),
+                source: parent_dep.name.clone(),
+                features: trans_dep.features.clone(),
+                default_features: trans_dep.default_features,
+            };
+            self.merge_features(&merge_dep, queue);
             return Ok(());
         }
 
@@ -1805,5 +1869,268 @@ mod tests {
 
         assert!(active.contains("undeclared"), "the feature itself must be inserted");
         assert_eq!(active.len(), 1, "no sub-features should be activated");
+    }
+
+    #[test]
+    fn features_additive_across_dependency_graph() {
+        let mut packages = BTreeMap::new();
+        packages.insert(
+            "a".to_string(),
+            vec![VersionEntry {
+                name: "a".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "common".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec!["json".to_string()],
+                    optional: false,
+                    default_features: true,
+                }],
+                cksum: "sha512-a".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "b".to_string(),
+            vec![VersionEntry {
+                name: "b".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "common".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec!["xml".to_string()],
+                    optional: false,
+                    default_features: true,
+                }],
+                cksum: "sha512-b".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        let mut common_features = BTreeMap::new();
+        common_features.insert("json".to_string(), vec![]);
+        common_features.insert("xml".to_string(), vec![]);
+        packages.insert(
+            "common".to_string(),
+            vec![VersionEntry {
+                name: "common".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![],
+                cksum: "sha512-common".to_string(),
+                features: common_features,
+                yanked: false,
+            }],
+        );
+        let registry = MockRegistry { packages };
+        let root_deps = vec![root_dep("a", "^1.0"), root_dep("b", "^1.0")];
+        let pins = BTreeMap::new();
+        let res = resolve(&root_deps, &pins, &registry).expect("resolution should succeed");
+        let common = res
+            .packages
+            .iter()
+            .find(|p| p.name == "common")
+            .expect("common should be in resolution");
+        assert!(
+            common.features.contains("json"),
+            "expected json feature, got {:?}",
+            common.features
+        );
+        assert!(common.features.contains("xml"), "expected xml feature, got {:?}", common.features);
+    }
+
+    #[test]
+    fn merge_features_no_new_features_is_noop() {
+        // When both "a" and "b" request the SAME feature on "common",
+        // the second merge is a no-op (before_len == after_len).
+        let mut packages = BTreeMap::new();
+        packages.insert(
+            "a".to_string(),
+            vec![VersionEntry {
+                name: "a".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "common".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec!["json".to_string()],
+                    optional: false,
+                    default_features: true,
+                }],
+                cksum: "sha512-a".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "b".to_string(),
+            vec![VersionEntry {
+                name: "b".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "common".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec!["json".to_string()],
+                    optional: false,
+                    default_features: true,
+                }],
+                cksum: "sha512-b".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        let mut common_features = BTreeMap::new();
+        common_features.insert("json".to_string(), vec![]);
+        packages.insert(
+            "common".to_string(),
+            vec![VersionEntry {
+                name: "common".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![],
+                cksum: "sha512-common".to_string(),
+                features: common_features,
+                yanked: false,
+            }],
+        );
+        let registry = MockRegistry { packages };
+        let root_deps = vec![root_dep("a", "^1.0"), root_dep("b", "^1.0")];
+        let pins = BTreeMap::new();
+        let res = resolve(&root_deps, &pins, &registry).expect("resolution should succeed");
+        let common = res
+            .packages
+            .iter()
+            .find(|p| p.name == "common")
+            .expect("common should be in resolution");
+        assert!(
+            common.features.contains("json"),
+            "expected json feature, got {:?}",
+            common.features
+        );
+        assert_eq!(common.features.len(), 1, "only json should be active");
+    }
+
+    #[test]
+    fn merge_features_activates_optional_dep() {
+        // Package "a" depends on "plugin" without the "extra" feature.
+        // Package "b" depends on "plugin" WITH the "extra" feature.
+        // The "extra" feature activates an optional dep "heavy".
+        // After merge, "heavy" should appear in the resolution.
+        let mut plugin_features = BTreeMap::new();
+        plugin_features.insert("extra".to_string(), vec!["dep:heavy".to_string()]);
+
+        let mut packages = BTreeMap::new();
+        packages.insert(
+            "a".to_string(),
+            vec![VersionEntry {
+                name: "a".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "plugin".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec![],
+                    optional: false,
+                    default_features: true,
+                }],
+                cksum: "sha512-a".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "b".to_string(),
+            vec![VersionEntry {
+                name: "b".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "plugin".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec!["extra".to_string()],
+                    optional: false,
+                    default_features: true,
+                }],
+                cksum: "sha512-b".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "plugin".to_string(),
+            vec![VersionEntry {
+                name: "plugin".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "heavy".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec![],
+                    optional: true,
+                    default_features: true,
+                }],
+                cksum: "sha512-plugin".to_string(),
+                features: plugin_features,
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "heavy".to_string(),
+            vec![VersionEntry {
+                name: "heavy".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![],
+                cksum: "sha512-heavy".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        let registry = MockRegistry { packages };
+        let root_deps = vec![root_dep("a", "^1.0"), root_dep("b", "^1.0")];
+        let pins = BTreeMap::new();
+        let res = resolve(&root_deps, &pins, &registry).expect("resolution should succeed");
+        let plugin = res
+            .packages
+            .iter()
+            .find(|p| p.name == "plugin")
+            .expect("plugin should be in resolution");
+        assert!(
+            plugin.features.contains("extra"),
+            "expected extra feature, got {:?}",
+            plugin.features
+        );
+        // "heavy" should have been activated by the feature merge
+        let heavy = res.packages.iter().find(|p| p.name == "heavy");
+        assert!(heavy.is_some(), "heavy should be in resolution after feature merge activated it");
+    }
+
+    #[test]
+    fn merge_features_in_main_loop_on_duplicate_root_dep() {
+        // Two root deps for the same package with different features.
+        // The second one hits find_unified in the main loop and merges.
+        let mut common_features = BTreeMap::new();
+        common_features.insert("feat-a".to_string(), vec![]);
+        common_features.insert("feat-b".to_string(), vec![]);
+        let mut packages = BTreeMap::new();
+        packages.insert(
+            "common".to_string(),
+            vec![VersionEntry {
+                name: "common".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![],
+                cksum: "sha512-common".to_string(),
+                features: common_features,
+                yanked: false,
+            }],
+        );
+        let registry = MockRegistry { packages };
+        let root_deps = vec![
+            root_dep_with_features("common", "^1.0", vec!["feat-a"]),
+            root_dep_with_features("common", "^1.0", vec!["feat-b"]),
+        ];
+        let pins = BTreeMap::new();
+        let res = resolve(&root_deps, &pins, &registry).expect("resolution should succeed");
+        let common = res
+            .packages
+            .iter()
+            .find(|p| p.name == "common")
+            .expect("common should be in resolution");
+        assert!(common.features.contains("feat-a"), "expected feat-a, got {:?}", common.features);
+        assert!(common.features.contains("feat-b"), "expected feat-b, got {:?}", common.features);
     }
 }
