@@ -60,3 +60,7 @@ workspace = true
 [[test]]
 name = "bdd"
 harness = false
+
+[[test]]
+name = "bdd_patching"
+harness = false
