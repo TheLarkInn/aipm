@@ -526,6 +526,7 @@ fn cmd_install(package: Option<String>, locked: bool, dir: PathBuf) -> Result<()
         locked,
         add_package: package,
         generated_by: format!("aipm {}", libaipm::version()),
+        manifest_deps: std::collections::BTreeSet::new(),
     };
 
     let registry = StubRegistry;
@@ -564,6 +565,7 @@ fn cmd_update(package: Option<String>, dir: PathBuf) -> Result<(), error::CliErr
         plugins_dir,
         package,
         generated_by: format!("aipm {}", libaipm::version()),
+        manifest_deps: std::collections::BTreeSet::new(),
     };
 
     let registry = StubRegistry;
