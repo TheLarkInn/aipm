@@ -1119,6 +1119,17 @@ mod tests {
     }
 
     #[test]
+    fn detect_cycle_skips_already_visited_nodes() {
+        let reg = MockRegistry::new();
+        let mut solver = Solver::new(&reg, &BTreeMap::new(), &[]);
+        let edges = [("a", "b"), ("a", "c"), ("b", "d"), ("c", "d")];
+        for (parent, child) in edges {
+            solver.dep_graph.entry(parent.to_string()).or_default().insert(child.to_string());
+        }
+        assert_eq!(solver.detect_cycle("a"), None);
+    }
+
+    #[test]
     fn no_cycle_in_diamond() {
         // Diamond dependency (a->b, a->c, b->d, c->d) should not be a cycle.
         let mut reg = MockRegistry::new();
