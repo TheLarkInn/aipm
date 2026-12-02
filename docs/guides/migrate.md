@@ -12,6 +12,27 @@ spread across tool-specific directories and you want to consolidate them into a
 managed `.ai/` marketplace that `aipm install`, `aipm lint`, and other commands
 can work with.
 
+
+## Automatic Initialization
+
+If the `.ai/` marketplace directory does not exist, `aipm migrate` automatically
+runs `aipm init --marketplace` before proceeding. The command detects which engine
+source directories are present (`.claude/`, `.github/`) and passes them to `init`
+so the scaffolded marketplace matches the artifacts that will be migrated.
+
+A message is printed to stderr when this happens:
+
+```
+This repository has no `.ai` folder and local marketplace, running `aipm init`
+```
+
+If the automatic initialization fails, `aipm migrate` stops and prints recovery
+instructions showing the exact `aipm init` and `aipm migrate` commands to run
+manually once the issue is resolved.
+
+> **Note**: You no longer need to run `aipm init` before `aipm migrate` — the
+> command handles it for you.
+
 ## Basic Usage
 
 ```bash
@@ -304,7 +325,7 @@ copying the file into the plugin directory and updating the reference in
 
 | Error | Cause | Resolution |
 |-------|-------|------------|
-| `marketplace directory does not exist at <path>` | `.ai/.claude-plugin/` is missing | Run `aipm init --marketplace` first |
+| `marketplace directory does not exist at <path>` | `.ai/.claude-plugin/` is missing and automatic initialization failed | Follow the recovery instructions printed by the command, then re-run `aipm migrate` |
 | `source directory does not exist: <path>` | The path passed to `--source` does not exist | Verify the path and re-run |
 | `unsupported source type '<src>'` | `--source` value is not `.claude` or `.github` | Use a supported source type |
 | `failed to parse marketplace.json at <path>: <detail>` | `marketplace.json` contains invalid JSON — `<detail>` includes the line and column | Fix the JSON manually or delete the file and re-run `aipm init --marketplace` |
