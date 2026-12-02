@@ -46,6 +46,19 @@ code .
 
 ## Features
 
+### `aipm.toml` syntax highlighting
+
+The extension registers a dedicated **aipm TOML** language (language ID: `aipm-toml`) that activates for any file named `aipm.toml`. This provides:
+
+- **Semantic colorization** — table headers (`[workspace]`, `[[plugins]]`), keys, strings, numbers, booleans, dates, comments, and inline tables are each assigned distinct TextMate scopes, so your color theme can distinguish them at a glance.
+- **Bracket matching** — `[]`, `{}` pairs are matched and highlighted.
+- **Auto-closing pairs** — typing `[`, `{`, `"`, or `'` automatically inserts the closing counterpart.
+- **Comment toggling** — `Ctrl+/` (`Cmd+/` on macOS) toggles `#` line comments.
+
+The grammar is a full TOML TextMate grammar bundled at `syntaxes/aipm-toml.tmLanguage.json`. It covers all TOML value types including multiline strings, hex/octal/binary literals, and escape sequences.
+
+> **Interaction with Even Better TOML / Taplo:** If you also have the [Even Better TOML](https://marketplace.visualstudio.com/items?itemName=tamasfe.even-better-toml) extension installed, VS Code uses the **aipm TOML** language for `aipm.toml` files (not the generic TOML language), so the aipm-specific grammar and schema validation take precedence. Both extensions can coexist without conflict.
+
 ### Real-time lint diagnostics
 
 When you open a supported file, the extension launches `aipm lsp` in the background and receives inline diagnostics from `aipm lint`. Violations appear as squiggly underlines in the editor and as entries in the **Problems** panel (`Ctrl+Shift+M` / `Cmd+Shift+M`).
