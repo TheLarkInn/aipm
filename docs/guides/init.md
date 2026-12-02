@@ -48,10 +48,13 @@ engine creates:
     .mcp.json                             # MCP server stub
 .github/
   copilot-instructions.md                 # Copilot marketplace pointer (copilot engine)
+  copilot/
+    settings.json                         # Copilot settings (marketplace + plugins)
 ```
 
 Using `--engine claude` produces `.claude/settings.json` instead of
-`.github/copilot-instructions.md`. Using `--engine claude,copilot` produces both.
+`.github/copilot-instructions.md` and `.github/copilot/settings.json`.
+Using `--engine claude,copilot` produces all three.
 
 Adding `--workspace` also creates:
 
@@ -128,8 +131,8 @@ are actually using. Use `--engine` to control which engine adaptors run:
 | Command | Files created |
 |---------|--------------|
 | `aipm init --engine claude` | `.claude/settings.json` only |
-| `aipm init --engine copilot` | `.github/copilot-instructions.md` only |
-| `aipm init --engine claude,copilot` | Both — `.claude/settings.json` **and** `.github/copilot-instructions.md` |
+| `aipm init --engine copilot` | `.github/copilot-instructions.md` **and** `.github/copilot/settings.json` |
+| `aipm init --engine claude,copilot` | `.claude/settings.json`, `.github/copilot-instructions.md`, **and** `.github/copilot/settings.json` |
 
 Repeated `--engine` flags are merged, so `--engine claude --engine copilot` is
 equivalent to `--engine claude,copilot`.
@@ -140,14 +143,18 @@ preferred engine.
 
 ### Copilot CLI scaffold
 
-`--engine copilot` creates `.github/copilot-instructions.md` instead of
-`.claude/settings.json`. This file registers the `.ai/` marketplace as a Copilot
-instruction source:
+`--engine copilot` creates two files: `.github/copilot-instructions.md` and
+`.github/copilot/settings.json`. Together they register the `.ai/` marketplace
+so GitHub Copilot discovers it automatically.
 
 ```
 .github/
   copilot-instructions.md    # Marketplace pointer + starter-plugin section
+  copilot/
+    settings.json             # Marketplace registration + enabled plugins
 ```
+
+#### `copilot-instructions.md`
 
 Example content (with the starter plugin):
 
@@ -168,17 +175,46 @@ This project bundles the `starter-aipm-plugin@local-repo-plugins` plugin.
 Existing `copilot-instructions.md` files are left untouched — `aipm` never
 overwrites user-managed content.
 
-### Claude Code scaffold
+#### `settings.json`
 
-`--engine claude` creates or merges `.claude/settings.json` (unchanged from
-earlier behavior):
+The Copilot `settings.json` uses the `"local"` source type to register the
+marketplace:
 
 ```json
 {
-  "extraKnownMarketplaces": [
-    { "type": "directory", "directory": "./.ai" }
-  ],
-  "enabledPlugins": ["starter-aipm-plugin@local-repo-plugins"]
+  "extraKnownMarketplaces": {
+    "local-repo-plugins": {
+      "source": { "source": "local", "path": "./.ai" }
+    }
+  },
+  "enabledPlugins": {
+    "starter-aipm-plugin@local-repo-plugins": true
+  }
+}
+```
+
+Unlike Claude Code (which uses `"directory"` as the source type), Copilot
+requires `"local"` to identify a filesystem-backed marketplace. The
+`enabledPlugins` section is omitted when `--no-starter` is used.
+
+Existing keys in `settings.json` are preserved — `aipm` only adds the
+`extraKnownMarketplaces` and `enabledPlugins` entries it manages.
+
+### Claude Code scaffold
+
+`--engine claude` creates or merges `.claude/settings.json`. Claude Code uses
+the `"directory"` source type:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "local-repo-plugins": {
+      "source": { "source": "directory", "path": "./.ai" }
+    }
+  },
+  "enabledPlugins": {
+    "starter-aipm-plugin@local-repo-plugins": true
+  }
 }
 ```
 
@@ -283,22 +319,32 @@ merges `.claude/settings.json`:
 
 ```json
 {
-  "extraKnownMarketplaces": [
-    { "type": "directory", "directory": "./.ai" }
-  ],
-  "enabledPlugins": ["starter-aipm-plugin@local-repo-plugins"]
+  "extraKnownMarketplaces": {
+    "local-repo-plugins": {
+      "source": { "source": "directory", "path": "./.ai" }
+    }
+  },
+  "enabledPlugins": {
+    "starter-aipm-plugin@local-repo-plugins": true
+  }
 }
 ```
 
-After initialization, Claude Code picks up the marketplace on the next restart. Open any
-skill, agent, hook, or command file under `.ai/` to confirm the integration is active.
+Claude Code uses `"directory"` as the source type. After initialization, Claude
+Code picks up the marketplace on the next restart. Open any skill, agent, hook,
+or command file under `.ai/` to confirm the integration is active.
 
 ### Copilot CLI
 
 When `--engine copilot` (or `--engine claude,copilot`) is used, `aipm init` creates
-`.github/copilot-instructions.md` with a managed marketplace-pointer block. GitHub
-Copilot CLI reads this file for project-level instructions, making the `.ai/` marketplace
-discoverable. An existing `copilot-instructions.md` is never modified.
+`.github/copilot-instructions.md` with a managed marketplace-pointer block and
+`.github/copilot/settings.json` with the marketplace registration. The instructions
+file is write-once (existing content is preserved); the settings file is
+read-modify-written to merge `aipm`'s keys with any pre-existing configuration.
+
+Copilot uses `"local"` as the source type in `settings.json` (Claude Code uses
+`"directory"`). See [Copilot CLI scaffold](#copilot-cli-scaffold) for the full
+JSON structure.
 
 ## Error conditions
 
