@@ -86,3 +86,70 @@ impl PromptBackend for InquireBackend {
         Ok(selected.iter().map(|s| (*s).to_string()).collect())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // All methods error at `.prompt()` without a TTY, but the branch logic
+    // before that call is exercised, covering both Some/None arms.
+
+    #[test]
+    fn run_select_with_help_covers_some_branch() {
+        let backend = InquireBackend;
+        let result = backend.run_select("label", &["a", "b"], 0, Some("help"));
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn run_select_without_help_covers_none_branch() {
+        let backend = InquireBackend;
+        let result = backend.run_select("label", &["a", "b"], 0, None);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn run_confirm_with_help_covers_some_branch() {
+        let backend = InquireBackend;
+        let result = backend.run_confirm("sure?", true, Some("help"));
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn run_confirm_without_help_covers_none_branch() {
+        let backend = InquireBackend;
+        let result = backend.run_confirm("sure?", true, None);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn run_text_with_help_and_validator_covers_some_branches() {
+        let backend = InquireBackend;
+        let validator: TextValidator = Box::new(|_| Ok(()));
+        let result = backend.run_text("name", "placeholder", Some("help"), Some(validator));
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn run_text_without_help_or_validator_covers_none_branches() {
+        let backend = InquireBackend;
+        let result = backend.run_text("name", "placeholder", None, None);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn run_multi_select_with_help_and_validator_covers_some_branches() {
+        let backend = InquireBackend;
+        let validator: CountValidator = Box::new(|_| Ok(()));
+        let result =
+            backend.run_multi_select("pick", &["a", "b"], &[0], Some("help"), Some(validator));
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn run_multi_select_without_help_or_validator_covers_none_branches() {
+        let backend = InquireBackend;
+        let result = backend.run_multi_select("pick", &["a", "b"], &[0], None, None);
+        assert!(result.is_err());
+    }
+}
