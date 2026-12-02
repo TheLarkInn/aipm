@@ -69,7 +69,7 @@ The install pipeline ([`installer/pipeline.rs`](../crates/libaipm/src/installer/
 - [ ] We will NOT implement `[workspace.dependencies]` catalog resolution (where members inherit version ranges from the workspace root) — that is a separate feature
 - [ ] We will NOT implement `workspace = true` (boolean syntax) — only `workspace = "*"` (string)
 - [ ] We will NOT implement workspace dep version constraint enforcement (e.g., warning if member versions are incompatible)
-- [ ] We will NOT change the `aipm update` command to handle workspace deps differently
+- [x] ~~We will NOT change the `aipm update` command to handle workspace deps differently~~ — Superseded by [#6929](https://github.com/TheLarkInn/aipm/pull/6929): `aipm update` now redirects to the workspace root when invoked from a member subdirectory, matching `aipm install` behavior
 
 ## 4. Proposed Solution (High-Level Design)
 
@@ -234,7 +234,16 @@ pub fn find_workspace_root(start_dir: &Path) -> Option<PathBuf> {
 }
 ```
 
-**Called from:** The CLI's `cmd_install()` in `main.rs`, before constructing `InstallConfig`. If the current directory has no `[workspace]` in its `aipm.toml`, walk up to find the workspace root and use that as the install context.
+**Called from:** Both `cmd_install()` and `cmd_update()` in `main.rs`, before constructing their config structs. If the current directory is inside a workspace member, the CLI redirects to the workspace root so that the root's `aipm.toml` and `aipm.lock` are used instead of the member's.
+
+**Redirect rules ([#6929](https://github.com/TheLarkInn/aipm/pull/6929)):**
+
+| Command | In workspace member subdir | Behavior |
+|---------|---------------------------|----------|
+| `aipm install` (bare) | Yes | Silently redirects to workspace root — installs using the root manifest and lockfile |
+| `aipm install <pkg>` | Yes | **Error** — adding a package must be done from the workspace root to avoid modifying the member's manifest |
+| `aipm update` / `aipm update <pkg>` | Yes | Silently redirects to workspace root |
+| Any command | No (already at root or not in a workspace) | Operates in the current directory as before |
 
 ### 5.3 Workspace Member Discovery
 
