@@ -44,6 +44,8 @@ workspace = true
 optional = true
 
 [dev-dependencies]
+cucumber = { workspace = true }
+futures = { workspace = true }
 assert_cmd = { workspace = true }
 insta = { workspace = true }
 # Used by unit tests that assert on `tracing::info!` / `tracing::warn!` events
@@ -54,3 +56,7 @@ tracing-test = "0.2"
 
 [lints]
 workspace = true
+
+[[test]]
+name = "bdd"
+harness = false
