@@ -1119,6 +1119,28 @@ mod tests {
     }
 
     #[test]
+    fn transitive_dep_unified_but_other_major_mismatch_conflicts() {
+        // util ^1 and ^2 coexist, but a later ^1 request is unified with 1.x
+        // while the activated 2.x does not match it, which is reported as a conflict.
+        let mut reg = MockRegistry::new();
+        reg.add_package(
+            "app",
+            vec![(
+                "1.0.0",
+                vec![dep("skill-a", "^1.0"), dep("skill-b", "^1.0"), dep("skill-c", "^1.0")],
+            )],
+        );
+        reg.add_package("skill-a", vec![("1.0.0", vec![dep("util", "^1.0")])]);
+        reg.add_package("skill-b", vec![("1.0.0", vec![dep("util", "^2.0")])]);
+        reg.add_package("skill-c", vec![("1.0.0", vec![dep("util", "^1.0")])]);
+        reg.add_package("util", vec![("1.0.0", vec![]), ("2.0.0", vec![])]);
+
+        let deps = vec![root_dep("app", "^1.0")];
+        let result = resolve(&deps, &BTreeMap::new(), &reg);
+        assert!(matches!(result, Err(Error::Conflict(_))));
+    }
+
+    #[test]
     fn no_cycle_in_diamond() {
         // Diamond dependency (a->b, a->c, b->d, c->d) should not be a cycle.
         let mut reg = MockRegistry::new();
