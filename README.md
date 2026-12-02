@@ -22,6 +22,16 @@ It works across .NET, Python, Node.js, and Rust projects with no runtime depende
 cargo install aipm
 ```
 
+### With cargo-binstall (all platforms)
+
+If you have [cargo-binstall](https://github.com/cargo-bins/cargo-binstall), you can install a pre-built binary directly from the GitHub release artifacts — no compilation required:
+
+```sh
+cargo binstall aipm
+```
+
+This uses the `[package.metadata.binstall]` metadata in `Cargo.toml` to locate the correct binary for your platform from the [cargo-dist](https://opensource.axo.dev/cargo-dist/) release assets.
+
 ### Shell (Linux / macOS)
 
 ```sh
