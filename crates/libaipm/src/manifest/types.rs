@@ -23,6 +23,8 @@ pub struct Manifest {
     /// Dependency overrides (root-level only).
     pub overrides: Option<BTreeMap<String, String>>,
 
+    /// Patched dependency entries: `dep_id` -> patch file path.
+    pub patched_dependencies: Option<BTreeMap<String, String>>,
     /// Component declarations.
     pub components: Option<Components>,
 
