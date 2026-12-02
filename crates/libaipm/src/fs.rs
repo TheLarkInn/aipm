@@ -414,6 +414,11 @@ mod tests {
     }
 
     #[test]
+    fn real_is_symlink_returns_false_for_nonexistent() {
+        assert!(!Real.is_symlink(Path::new("/nonexistent/path/that/does/not/exist")));
+    }
+
+    #[test]
     fn real_atomic_write() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let file = tmp.path().join("atomic.txt");
