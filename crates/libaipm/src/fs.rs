@@ -560,6 +560,16 @@ mod tests {
         let expected = vec![("write_file", std::path::PathBuf::from(""))];
         assert_eq!(rec.calls.into_inner().expect("lock"), expected);
     }
+
+    #[test]
+    fn write_file_with_parents_propagates_create_dir_all_error() {
+        // Exercise the Err branch of create_dir_all(parent)? inside
+        // write_file_with_parents using a path whose parent cannot be created.
+        let result =
+            Real.write_file_with_parents(Path::new("/proc/self/no_such_dir/file.txt"), b"data");
+        assert!(result.is_err());
+    }
+
     // ---- read_or_default tests (JSON) ----
 
     #[derive(Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
