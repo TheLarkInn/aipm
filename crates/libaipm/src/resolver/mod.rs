@@ -151,6 +151,8 @@ struct Solver<'a> {
     activated: BTreeMap<ActivatedKey, ActivatedPackage>,
     choices: Vec<ChoicePoint>,
     override_rules: Vec<overrides::Override>,
+    /// Tracks dep relationships: child -> parent (for cycle detection).
+    dep_graph: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl<'a> Solver<'a> {
@@ -175,7 +177,13 @@ impl<'a> Solver<'a> {
             );
         }
 
-        Self { registry, activated, choices: Vec::new(), override_rules: override_rules.to_vec() }
+        Self {
+            registry,
+            activated,
+            choices: Vec::new(),
+            override_rules: override_rules.to_vec(),
+            dep_graph: BTreeMap::new(),
+        }
     }
 
     fn resolve(&mut self, root_deps: &[Dependency]) -> Result<Resolution, Error> {
@@ -254,6 +262,25 @@ impl<'a> Solver<'a> {
             return Ok(());
         }
 
+        // Check for cross-major exact-pin conflicts: if the new requirement is
+        // an exact pin and another major of the same package is already activated
+        // with an exact pin, report a conflict (exact pins express intent to use
+        // exactly one version).
+        if req.is_exact() {
+            for ((n, existing_major), pkg) in &self.activated {
+                if *n == dep.name && *existing_major != major {
+                    return Err(Error::Conflict(Box::new(error::ConflictDetail {
+                        name: dep.name.clone(),
+                        existing_req: pkg.version.to_string(),
+                        existing_source: pkg.source.clone(),
+                        new_req: dep.req.clone(),
+                        new_source: dep.source.clone(),
+                        existing_chain: vec![],
+                        new_chain: vec![],
+                    })));
+                }
+            }
+        }
         // Activate this version
         self.activate(dep, candidate, queue)?;
         Ok(())
@@ -306,11 +333,18 @@ impl<'a> Solver<'a> {
 
     /// Queue a single transitive dependency, checking for unification and conflicts.
     fn queue_transitive_dep(
-        &self,
+        &mut self,
         parent_dep: &Dependency,
         trans_dep: &registry::DepEntry,
         queue: &mut Vec<Dependency>,
     ) -> Result<(), Error> {
+        // Record edge and detect cycles
+        self.dep_graph.entry(parent_dep.name.clone()).or_default().insert(trans_dep.name.clone());
+
+        if let Some(cycle) = self.detect_cycle(&trans_dep.name) {
+            return Err(Error::Circular { cycle });
+        }
+
         let trans_req = Requirement::parse(&trans_dep.req)
             .map_err(|e| Error::Version { reason: e.to_string() })?;
 
@@ -359,7 +393,38 @@ impl<'a> Solver<'a> {
         Ok(())
     }
 
-    /// Backtrack to the most recent choice point with remaining candidates.
+    /// Detect a cycle in the dependency graph starting from `name`.
+    /// Returns `Some(cycle)` if a cycle is found, tracing back through the `dep_graph`.
+    /// The `dep_graph` stores parent → {children} edges.
+    /// A cycle exists if following edges from `start` leads back to `start`.
+    fn detect_cycle(&self, start: &str) -> Option<Vec<String>> {
+        // BFS: can `start` reach itself through the graph?
+        let mut visited = BTreeSet::new();
+        let mut queue = std::collections::VecDeque::new();
+        // Seed with direct children of start
+        if let Some(children) = self.dep_graph.get(start) {
+            for child in children {
+                queue.push_back(vec![start.to_string(), child.clone()]);
+            }
+        }
+        while let Some(path) = queue.pop_front() {
+            let current = path.last().cloned().unwrap_or_default();
+            if current == start {
+                return Some(path);
+            }
+            if !visited.insert(current.clone()) {
+                continue;
+            }
+            if let Some(children) = self.dep_graph.get(current.as_str()) {
+                for child in children {
+                    let mut new_path = path.clone();
+                    new_path.push(child.clone());
+                    queue.push_back(new_path);
+                }
+            }
+        }
+        None
+    }
     fn backtrack_and_retry(
         &mut self,
         failing_dep: &Dependency,
@@ -935,6 +1000,72 @@ mod tests {
         if let Err(Error::Conflict(detail)) = &result {
             assert_eq!(detail.name, "common-util");
         }
+    }
+
+    #[test]
+    fn detect_circular_dependency() {
+        // BDD: "Detect and report circular dependencies"
+        let mut reg = MockRegistry::new();
+        reg.add_package("a", vec![("1.0.0", vec![dep("b", "^1.0")])]);
+        reg.add_package("b", vec![("1.0.0", vec![dep("a", "^1.0")])]);
+
+        let deps = vec![root_dep("a", "^1.0")];
+        let result = resolve(&deps, &BTreeMap::new(), &reg);
+
+        assert!(result.is_err());
+        let err_msg = result.err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(
+            err_msg.contains("circular dependency detected"),
+            "expected circular dependency error, got: {err_msg}"
+        );
+    }
+
+    #[test]
+    fn cross_major_exact_pins_conflict() {
+        // Two exact pins at different majors should conflict.
+        let mut reg = MockRegistry::new();
+        reg.add_package(
+            "app",
+            vec![("1.0.0", vec![dep("skill-a", "^1.0"), dep("skill-b", "^1.0")])],
+        );
+        reg.add_package("skill-a", vec![("1.0.0", vec![dep("util", "=1.0.0")])]);
+        reg.add_package("skill-b", vec![("1.0.0", vec![dep("util", "=2.0.0")])]);
+        reg.add_package("util", vec![("1.0.0", vec![]), ("2.0.0", vec![])]);
+
+        let deps = vec![root_dep("app", "^1.0")];
+        let result = resolve(&deps, &BTreeMap::new(), &reg);
+        assert!(result.is_err(), "exact pins at different majors should conflict");
+    }
+
+    #[test]
+    fn cross_major_non_exact_coexists() {
+        // Non-exact requirements at different majors should coexist.
+        let mut reg = MockRegistry::new();
+        reg.add_package(
+            "app",
+            vec![("1.0.0", vec![dep("skill-a", "^1.0"), dep("skill-b", "^1.0")])],
+        );
+        reg.add_package("skill-a", vec![("1.0.0", vec![dep("util", "^1.0")])]);
+        reg.add_package("skill-b", vec![("1.0.0", vec![dep("util", "^2.0")])]);
+        reg.add_package("util", vec![("1.0.0", vec![]), ("2.0.0", vec![])]);
+
+        let deps = vec![root_dep("app", "^1.0")];
+        let result = resolve(&deps, &BTreeMap::new(), &reg);
+        assert!(result.is_ok(), "non-exact cross-major deps should coexist");
+    }
+
+    #[test]
+    fn no_cycle_in_diamond() {
+        // Diamond dependency (a->b, a->c, b->d, c->d) should not be a cycle.
+        let mut reg = MockRegistry::new();
+        reg.add_package("a", vec![("1.0.0", vec![dep("b", "^1.0"), dep("c", "^1.0")])]);
+        reg.add_package("b", vec![("1.0.0", vec![dep("d", "^1.0")])]);
+        reg.add_package("c", vec![("1.0.0", vec![dep("d", "^1.0")])]);
+        reg.add_package("d", vec![("1.0.0", vec![])]);
+
+        let deps = vec![root_dep("a", "^1.0")];
+        let result = resolve(&deps, &BTreeMap::new(), &reg);
+        assert!(result.is_ok(), "diamond dependency should not be detected as cycle");
     }
 
     #[test]
