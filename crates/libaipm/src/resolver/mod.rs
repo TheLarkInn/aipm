@@ -2100,6 +2100,55 @@ mod tests {
     }
 
     #[test]
+    fn merge_features_skips_optional_dep_already_activated() {
+        // "a" enables "extra" (activating optional "heavy"); "b" then enables
+        // "more", which also references "dep:heavy" — it must not be queued twice.
+        let mut plugin_features = BTreeMap::new();
+        plugin_features.insert("extra".to_string(), vec!["dep:heavy".to_string()]);
+        plugin_features.insert("more".to_string(), vec!["dep:heavy".to_string()]);
+        let entry = |name: &str, deps: Vec<DepEntry>, features| VersionEntry {
+            name: name.to_string(),
+            vers: "1.0.0".to_string(),
+            deps,
+            cksum: format!("sha512-{name}"),
+            features,
+            yanked: false,
+        };
+        let dep = |name: &str, features: Vec<&str>, optional| DepEntry {
+            name: name.to_string(),
+            req: "^1.0".to_string(),
+            features: features.into_iter().map(str::to_string).collect(),
+            optional,
+            default_features: true,
+        };
+        let mut packages = BTreeMap::new();
+        packages.insert(
+            "a".to_string(),
+            vec![entry("a", vec![dep("plugin", vec!["extra"], false)], BTreeMap::new())],
+        );
+        packages.insert(
+            "b".to_string(),
+            vec![entry("b", vec![dep("plugin", vec!["more"], false)], BTreeMap::new())],
+        );
+        packages.insert(
+            "plugin".to_string(),
+            vec![entry("plugin", vec![dep("heavy", vec![], true)], plugin_features)],
+        );
+        packages.insert("heavy".to_string(), vec![entry("heavy", vec![], BTreeMap::new())]);
+        let registry = MockRegistry { packages };
+        let root_deps = vec![root_dep("a", "^1.0"), root_dep("b", "^1.0")];
+        let res =
+            resolve(&root_deps, &BTreeMap::new(), &registry).expect("resolution should succeed");
+        let plugin = res
+            .packages
+            .iter()
+            .find(|p| p.name == "plugin")
+            .expect("plugin should be in resolution");
+        assert!(plugin.features.contains("extra") && plugin.features.contains("more"));
+        assert_eq!(res.packages.iter().filter(|p| p.name == "heavy").count(), 1);
+    }
+
+    #[test]
     fn merge_features_in_main_loop_on_duplicate_root_dep() {
         // Two root deps for the same package with different features.
         // The second one hits find_unified in the main loop and merges.
