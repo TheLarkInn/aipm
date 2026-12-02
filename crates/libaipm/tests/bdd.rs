@@ -1,6 +1,7 @@
-//! BDD test harness for lockfile feature scenarios.
+//! BDD test harness for lockfile and registry/publish feature scenarios.
 //!
-//! Tests the lockfile module against `tests/features/dependencies/lockfile.feature`.
+//! Tests the lockfile module against `tests/features/dependencies/lockfile.feature`
+//! and the pack/publish modules against `tests/features/registry/publish.feature`.
 
 #![allow(
     clippy::unwrap_used,
@@ -559,10 +560,643 @@ async fn then_version_outside_range(world: &mut LockfileWorld, ver: String, _ran
 // Main
 // =========================================================================
 
+// =========================================================================
+// PublishWorld — shared state for registry/publish feature scenarios
+// =========================================================================
+
+#[derive(Debug, Default, World)]
+pub struct PublishWorld {
+    /// Root temp directory for this scenario.
+    root: Option<tempfile::TempDir>,
+    /// Plugin directory path.
+    plugin_dir: Option<std::path::PathBuf>,
+    /// Whether the user is authenticated.
+    authenticated: bool,
+    /// Auth token (if authenticated).
+    auth_token: Option<libaipm::publish::AuthToken>,
+    /// Mock registry.
+    registry: libaipm::publish::MockRegistry,
+    /// Pack options (workspace versions, catalog, etc.).
+    pack_options: libaipm::pack::Opts,
+    /// Last pack result.
+    last_pack_result: Option<Result<libaipm::pack::Outcome, libaipm::registry::error::Error>>,
+    /// Last publish result.
+    last_publish_result: Option<Result<libaipm::publish::Outcome, libaipm::registry::error::Error>>,
+    /// Last error message.
+    last_error: Option<String>,
+    /// Last dry-run result.
+    last_dry_run: Option<libaipm::pack::DryRunResult>,
+    /// Archive bytes from the last pack.
+    last_archive_bytes: Option<Vec<u8>>,
+    /// Second archive checksum (for determinism test).
+    second_checksum: Option<String>,
+    /// First archive checksum (for determinism test).
+    first_checksum: Option<String>,
+    /// Last command stdout (for CLI scenarios).
+    last_stdout: String,
+    /// Last command stderr (for CLI scenarios).
+    last_stderr: String,
+    /// Last command exit code.
+    last_exit_code: Option<i32>,
+}
+
+impl PublishWorld {
+    fn ensure_root(&mut self) {
+        if self.root.is_none() {
+            self.root = Some(tempfile::TempDir::new().expect("create tempdir"));
+        }
+    }
+
+    fn root_path(&self) -> &std::path::Path {
+        self.root.as_ref().expect("root tempdir").path()
+    }
+
+    fn plugin_path(&self) -> &std::path::Path {
+        self.plugin_dir.as_deref().expect("plugin dir set")
+    }
+
+    fn write_manifest(&self, content: &str) {
+        let dir = self.plugin_path();
+        let existing = std::fs::read_to_string(dir.join("aipm.toml")).unwrap_or_default();
+        let full = if content.contains("[package]") {
+            content.to_string()
+        } else {
+            let pkg_section = if existing.contains("[package]") {
+                existing
+                    .lines()
+                    .take_while(|l| !l.starts_with('[') || l.starts_with("[package]"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            } else {
+                "[package]\nname = \"my-plugin\"\nversion = \"0.1.0\"".to_string()
+            };
+            format!("{pkg_section}\n\n{content}\n")
+        };
+        std::fs::write(dir.join("aipm.toml"), full).expect("write manifest");
+    }
+}
+
+// =========================================================================
+// GIVEN steps — publish scenarios
+// =========================================================================
+
+#[given(expr = "the user is authenticated with the registry")]
+async fn pub_given_authenticated(world: &mut PublishWorld) {
+    world.authenticated = true;
+    world.auth_token = Some(libaipm::publish::AuthToken::new("test-token"));
+}
+
+#[given(expr = "a plugin directory {string} with a valid manifest")]
+async fn pub_given_plugin_dir(world: &mut PublishWorld, name: String) {
+    world.ensure_root();
+    let dir = world.root_path().join(&name);
+    std::fs::create_dir_all(&dir).expect("create plugin dir");
+    std::fs::write(
+        dir.join("aipm.toml"),
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n"),
+    )
+    .expect("write manifest");
+    world.plugin_dir = Some(dir);
+}
+
+#[given(expr = "the manifest contains:")]
+async fn pub_given_manifest_contains(world: &mut PublishWorld, step: &cucumber::gherkin::Step) {
+    let content = step.docstring.as_ref().expect("docstring present");
+    let content = content.strip_prefix("toml\n").unwrap_or(content);
+    world.write_manifest(content);
+}
+
+#[given(expr = "the workspace member {string} is at version {string}")]
+async fn pub_given_workspace_member_version(
+    world: &mut PublishWorld,
+    member: String,
+    version: String,
+) {
+    world.pack_options.workspace_versions.insert(member, version);
+}
+
+#[given(expr = "the catalog defines {string} as {string}")]
+async fn pub_given_catalog_defines(world: &mut PublishWorld, name: String, version: String) {
+    world.pack_options.catalog.insert(name, version);
+}
+
+#[given(expr = "a plugin directory with unchanged source files")]
+async fn pub_given_unchanged_source(world: &mut PublishWorld) {
+    let dir = world.plugin_path();
+    if !dir.join("README.md").exists() {
+        std::fs::write(dir.join("README.md"), "# My Plugin").expect("write readme");
+    }
+}
+
+#[given(expr = "the manifest declares files to include:")]
+async fn pub_given_manifest_files(world: &mut PublishWorld, step: &cucumber::gherkin::Step) {
+    let table = step.table.as_ref().expect("table present");
+    let paths: Vec<String> =
+        table.rows.iter().skip(1).map(|row| row.first().expect("cell").clone()).collect();
+
+    let files_toml = paths.iter().map(|p| format!("\"{p}\"")).collect::<Vec<_>>().join(", ");
+    let dir = world.plugin_path();
+    let manifest =
+        format!("[package]\nname = \"my-plugin\"\nversion = \"0.1.0\"\nfiles = [{files_toml}]\n");
+    std::fs::write(dir.join("aipm.toml"), manifest).expect("write manifest");
+
+    // Create the directories/files for the allowlist
+    for p in &paths {
+        let full = dir.join(p);
+        if p.ends_with('/') {
+            std::fs::create_dir_all(&full).expect("create dir");
+        }
+    }
+}
+
+#[given(expr = "a file {string} exists in the project")]
+async fn pub_given_file_exists(world: &mut PublishWorld, file: String) {
+    let dir = world.plugin_path();
+    if let Some(parent) = std::path::Path::new(&file).parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(dir.join(parent)).expect("create parent dirs");
+        }
+    }
+    std::fs::write(dir.join(&file), "content").expect("write file");
+}
+
+#[given(expr = "a plugin directory containing {string}, {string}, and {string}")]
+async fn pub_given_dir_with_files(world: &mut PublishWorld, f1: String, f2: String, f3: String) {
+    let dir = world.plugin_path();
+    for f in [&f1, &f2, &f3] {
+        let path = dir.join(f);
+        if f.ends_with('/') {
+            std::fs::create_dir_all(&path).expect("create dir");
+            std::fs::write(path.join("placeholder"), "").expect("write placeholder");
+        } else {
+            std::fs::write(&path, "secret-content").expect("write file");
+        }
+    }
+}
+
+#[given(expr = "a plugin with files totaling over the maximum archive size")]
+async fn pub_given_large_plugin(world: &mut PublishWorld) {
+    let dir = world.plugin_path();
+    let large_content = vec![0u8; 51 * 1024 * 1024];
+    std::fs::write(dir.join("large-file.bin"), &large_content).expect("write large file");
+}
+
+#[given(expr = "the package {string} version {string} does not exist in the registry")]
+async fn pub_given_version_not_exists(_world: &mut PublishWorld, _name: String, _version: String) {
+    // Mock registry starts empty — nothing to do.
+}
+
+#[given(expr = "the user is not authenticated")]
+async fn pub_given_not_authenticated(world: &mut PublishWorld) {
+    world.authenticated = false;
+    world.auth_token = None;
+}
+
+#[given(expr = "the package {string} version {string} already exists in the registry")]
+async fn pub_given_version_exists(world: &mut PublishWorld, name: String, version: String) {
+    world.registry.add_version(&name, &version);
+}
+
+#[given(expr = "the package {string} version {string} exists in the registry")]
+async fn pub_given_package_exists(world: &mut PublishWorld, name: String, version: String) {
+    world.registry.add_version(&name, &version);
+}
+
+#[given(expr = "the manifest declares a skill at {string}")]
+async fn pub_given_manifest_skill(world: &mut PublishWorld, skill_path: String) {
+    let dir = world.plugin_path();
+    let manifest = format!(
+        "[package]\nname = \"my-plugin\"\nversion = \"0.1.0\"\n\n\
+         [components]\nskills = [\"{skill_path}\"]\n"
+    );
+    std::fs::write(dir.join("aipm.toml"), manifest).expect("write manifest");
+}
+
+#[given(expr = "the file {string} does not exist")]
+async fn pub_given_file_not_exists(world: &mut PublishWorld, file: String) {
+    let path = world.plugin_path().join(&file);
+    if path.exists() {
+        std::fs::remove_file(&path).expect("remove file");
+    }
+}
+
+#[given(expr = "the manifest package name is {string}")]
+async fn pub_given_package_name(world: &mut PublishWorld, name: String) {
+    let dir = world.plugin_path();
+    let manifest = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n");
+    std::fs::write(dir.join("aipm.toml"), manifest).expect("write manifest");
+}
+
+// =========================================================================
+// WHEN steps — publish scenarios
+// =========================================================================
+
+#[when(expr = "the user runs {string}")]
+async fn pub_when_runs(world: &mut PublishWorld, cmd: String) {
+    let parts: Vec<&str> = cmd.split_whitespace().collect();
+    if parts.len() >= 2 && parts[0] == "aipm" {
+        match parts[1] {
+            "pack" => {
+                // If pack has a subcommand other than --dry-run, run the binary.
+                let has_subcommand = parts.len() > 2 && !parts[2].starts_with("--");
+                if has_subcommand {
+                    run_binary_command(world, &cmd);
+                    return;
+                }
+                if parts.contains(&"--dry-run") {
+                    let result = libaipm::pack::dry_run(world.plugin_path(), &world.pack_options);
+                    match result {
+                        Ok(dr) => {
+                            world.last_dry_run = Some(dr);
+                            world.last_error = None;
+                        },
+                        Err(e) => {
+                            world.last_error = Some(e.to_string());
+                        },
+                    }
+                } else {
+                    let opts = libaipm::pack::Opts {
+                        dry_run: false,
+                        output_dir: Some(world.plugin_path().to_path_buf()),
+                        workspace_versions: world.pack_options.workspace_versions.clone(),
+                        catalog: world.pack_options.catalog.clone(),
+                    };
+                    let result = libaipm::pack::pack(world.plugin_path(), &opts);
+                    match &result {
+                        Ok(pr) => {
+                            if pr.archive_path.exists() {
+                                world.last_archive_bytes =
+                                    Some(std::fs::read(&pr.archive_path).expect("read archive"));
+                            }
+                            world.last_error = None;
+                        },
+                        Err(e) => {
+                            world.last_error = Some(e.to_string());
+                        },
+                    }
+                    world.last_pack_result = Some(result);
+                }
+            },
+            "publish" => {
+                if parts.contains(&"--help") {
+                    run_binary_command(world, &cmd);
+                    return;
+                }
+                let dry_run = parts.contains(&"--dry-run");
+                let plugin_dir = world.plugin_path().to_path_buf();
+                let auth = world.auth_token.clone();
+                let pub_opts = libaipm::publish::Opts {
+                    dry_run,
+                    workspace_versions: world.pack_options.workspace_versions.clone(),
+                    catalog: world.pack_options.catalog.clone(),
+                };
+                let result = libaipm::publish::publish(
+                    &plugin_dir,
+                    auth.as_ref(),
+                    &mut world.registry,
+                    &pub_opts,
+                );
+                match &result {
+                    Ok(_) => world.last_error = None,
+                    Err(e) => world.last_error = Some(e.to_string()),
+                }
+                world.last_publish_result = Some(result);
+            },
+            _ => {
+                run_binary_command(world, &cmd);
+            },
+        }
+    } else {
+        run_binary_command(world, &cmd);
+    }
+}
+
+fn find_aipm_binary() -> std::path::PathBuf {
+    // Walk up from CARGO_MANIFEST_DIR to find the workspace target dir.
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    // Use CARGO_TARGET_DIR if set, otherwise look relative to workspace root.
+    if let Ok(target_dir) = std::env::var("CARGO_TARGET_DIR") {
+        let bin = std::path::PathBuf::from(&target_dir).join("debug").join("aipm");
+        if bin.exists() {
+            return bin;
+        }
+    }
+    let workspace_root = manifest_dir.parent().expect("parent").parent().expect("grandparent");
+    let bin = workspace_root.join("target").join("debug").join("aipm");
+    assert!(bin.exists(), "aipm binary not found at {}", bin.display());
+    bin
+}
+
+fn run_binary_command(world: &mut PublishWorld, cmd: &str) {
+    let parts: Vec<&str> = cmd.split_whitespace().collect();
+    let args = &parts[1..];
+
+    let bin_path = find_aipm_binary();
+    let mut bin_cmd = std::process::Command::new(&bin_path);
+    bin_cmd.args(args);
+    if let Some(dir) = &world.plugin_dir {
+        bin_cmd.current_dir(dir);
+    }
+    let output = bin_cmd.output().expect("execute command");
+    world.last_stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    world.last_stderr = String::from_utf8_lossy(&output.stderr).to_string();
+    world.last_exit_code = output.status.code();
+}
+
+#[when(expr = "the user runs {string} twice")]
+async fn pub_when_runs_twice(world: &mut PublishWorld, _cmd: String) {
+    let opts = libaipm::pack::Opts {
+        dry_run: false,
+        output_dir: Some(world.root_path().join("out1")),
+        workspace_versions: world.pack_options.workspace_versions.clone(),
+        catalog: world.pack_options.catalog.clone(),
+    };
+    std::fs::create_dir_all(world.root_path().join("out1")).expect("create out1");
+    let result1 = libaipm::pack::pack(world.plugin_path(), &opts);
+    assert!(result1.is_ok(), "first pack failed: {:?}", result1.err());
+    let pr1 = result1.unwrap();
+    let bytes1 = std::fs::read(&pr1.archive_path).expect("read first archive");
+    world.first_checksum = Some(libaipm::pack::sha512_checksum(&bytes1));
+    world.last_archive_bytes = Some(bytes1);
+
+    let opts2 = libaipm::pack::Opts {
+        dry_run: false,
+        output_dir: Some(world.root_path().join("out2")),
+        workspace_versions: world.pack_options.workspace_versions.clone(),
+        catalog: world.pack_options.catalog.clone(),
+    };
+    std::fs::create_dir_all(world.root_path().join("out2")).expect("create out2");
+    let result2 = libaipm::pack::pack(world.plugin_path(), &opts2);
+    assert!(result2.is_ok(), "second pack failed: {:?}", result2.err());
+    let pr2 = result2.unwrap();
+    let bytes2 = std::fs::read(&pr2.archive_path).expect("read second archive");
+    world.second_checksum = Some(libaipm::pack::sha512_checksum(&bytes2));
+}
+
+#[when(expr = "the user attempts to overwrite {string} version {string}")]
+async fn pub_when_overwrite(world: &mut PublishWorld, name: String, version: String) {
+    let result = libaipm::publish::overwrite(&world.registry, &name, &version);
+    match result {
+        Ok(()) => world.last_error = None,
+        Err(e) => world.last_error = Some(e.to_string()),
+    }
+}
+
+// =========================================================================
+// THEN steps — publish scenarios
+// =========================================================================
+
+#[then(expr = "a file {string} is created in the output directory")]
+async fn pub_then_file_created(world: &mut PublishWorld, filename: String) {
+    let result = world.last_pack_result.as_ref().expect("pack result");
+    assert!(result.is_ok(), "pack should succeed: {:?}", result.as_ref().err());
+    let pr = result.as_ref().unwrap();
+    assert!(pr.archive_path.exists(), "archive should exist at {}", pr.archive_path.display());
+    assert!(
+        pr.archive_path.file_name().unwrap().to_string_lossy() == filename,
+        "expected filename {filename}, got {}",
+        pr.archive_path.file_name().unwrap().to_string_lossy()
+    );
+}
+
+#[then(expr = "the archive is a gzip-compressed tar")]
+async fn pub_then_gzip_tar(world: &mut PublishWorld) {
+    let bytes = world.last_archive_bytes.as_ref().expect("archive bytes");
+    assert!(bytes.len() >= 2, "archive too small");
+    assert_eq!(bytes[0], 0x1f, "first byte should be gzip magic");
+    assert_eq!(bytes[1], 0x8b, "second byte should be gzip magic");
+
+    let decoder = flate2::read::GzDecoder::new(bytes.as_slice());
+    let mut archive = tar::Archive::new(decoder);
+    let entries = archive.entries().expect("tar entries");
+    let count = entries.count();
+    assert!(count > 0, "archive should contain at least one entry");
+}
+
+#[then(expr = "the archive contains a normalized {string}")]
+async fn pub_then_archive_contains_normalized(world: &mut PublishWorld, filename: String) {
+    let bytes = world.last_archive_bytes.as_ref().expect("archive bytes");
+    let decoder = flate2::read::GzDecoder::new(bytes.as_slice());
+    let mut archive = tar::Archive::new(decoder);
+    let mut found = false;
+    for entry in archive.entries().expect("entries") {
+        let entry = entry.expect("entry");
+        let path = entry.path().expect("path");
+        if path.to_string_lossy() == filename {
+            found = true;
+            break;
+        }
+    }
+    assert!(found, "archive should contain {filename}");
+}
+
+#[then(expr = "the archive's {string} contains {string} at {string}")]
+async fn pub_then_archive_manifest_dep(
+    world: &mut PublishWorld,
+    _filename: String,
+    dep_name: String,
+    dep_version: String,
+) {
+    let bytes = world.last_archive_bytes.as_ref().expect("archive bytes");
+    let decoder = flate2::read::GzDecoder::new(bytes.as_slice());
+    let mut archive = tar::Archive::new(decoder);
+    for entry in archive.entries().expect("entries") {
+        let mut entry = entry.expect("entry");
+        let path = entry.path().expect("path").to_string_lossy().to_string();
+        if path == "aipm.toml" {
+            let mut content = String::new();
+            std::io::Read::read_to_string(&mut entry, &mut content).expect("read entry");
+            assert!(
+                content.contains(&format!("{dep_name} = \"{dep_version}\"")),
+                "expected {dep_name} = \"{dep_version}\" in manifest, got:\n{content}"
+            );
+            return;
+        }
+    }
+    panic!("aipm.toml not found in archive");
+}
+
+#[then(expr = "no workspace protocol references remain in the packed manifest")]
+async fn pub_then_no_workspace_refs(world: &mut PublishWorld) {
+    let bytes = world.last_archive_bytes.as_ref().expect("archive bytes");
+    let decoder = flate2::read::GzDecoder::new(bytes.as_slice());
+    let mut archive = tar::Archive::new(decoder);
+    for entry in archive.entries().expect("entries") {
+        let mut entry = entry.expect("entry");
+        let path = entry.path().expect("path").to_string_lossy().to_string();
+        if path == "aipm.toml" {
+            let mut content = String::new();
+            std::io::Read::read_to_string(&mut entry, &mut content).expect("read entry");
+            assert!(
+                !content.contains("workspace"),
+                "manifest should not contain workspace references:\n{content}"
+            );
+            return;
+        }
+    }
+    panic!("aipm.toml not found in archive");
+}
+
+#[then(expr = "both .aipm archives have identical SHA-512 checksums")]
+async fn pub_then_identical_checksums(world: &mut PublishWorld) {
+    let first = world.first_checksum.as_ref().expect("first checksum");
+    let second = world.second_checksum.as_ref().expect("second checksum");
+    assert_eq!(first, second, "archives should have identical checksums");
+}
+
+#[then(expr = "file timestamps in the archive are zeroed")]
+async fn pub_then_timestamps_zeroed(world: &mut PublishWorld) {
+    let bytes = world.last_archive_bytes.as_ref().expect("archive bytes");
+    let decoder = flate2::read::GzDecoder::new(bytes.as_slice());
+    let mut archive = tar::Archive::new(decoder);
+    for entry in archive.entries().expect("entries") {
+        let entry = entry.expect("entry");
+        let mtime = entry.header().mtime().expect("mtime");
+        assert_eq!(mtime, 0, "entry mtime should be 0, got {mtime}");
+    }
+}
+
+#[then(expr = "files are sorted alphabetically")]
+async fn pub_then_files_sorted(world: &mut PublishWorld) {
+    let bytes = world.last_archive_bytes.as_ref().expect("archive bytes");
+    let decoder = flate2::read::GzDecoder::new(bytes.as_slice());
+    let mut archive = tar::Archive::new(decoder);
+    let names: Vec<String> = archive
+        .entries()
+        .expect("entries")
+        .map(|e| e.expect("entry").path().expect("path").to_string_lossy().to_string())
+        .collect();
+    let mut sorted = names.clone();
+    sorted.sort();
+    assert_eq!(names, sorted, "files should be sorted alphabetically");
+}
+
+#[then(expr = "the archive does not contain {string}")]
+async fn pub_then_archive_not_contains(world: &mut PublishWorld, filename: String) {
+    let bytes = world.last_archive_bytes.as_ref().expect("archive bytes");
+    let decoder = flate2::read::GzDecoder::new(bytes.as_slice());
+    let mut archive = tar::Archive::new(decoder);
+    let trimmed = filename.trim_end_matches('/');
+    for entry in archive.entries().expect("entries") {
+        let entry = entry.expect("entry");
+        let path = entry.path().expect("path").to_string_lossy().to_string();
+        assert!(
+            path != filename && !path.starts_with(&format!("{trimmed}/")),
+            "archive should not contain {filename}, but found {path}"
+        );
+    }
+}
+
+#[then(expr = "the archive contains {string}")]
+async fn pub_then_archive_contains(world: &mut PublishWorld, filename: String) {
+    let bytes = world.last_archive_bytes.as_ref().expect("archive bytes");
+    let decoder = flate2::read::GzDecoder::new(bytes.as_slice());
+    let mut archive = tar::Archive::new(decoder);
+    let mut found = false;
+    for entry in archive.entries().expect("entries") {
+        let entry = entry.expect("entry");
+        let path = entry.path().expect("path").to_string_lossy().to_string();
+        if path == filename {
+            found = true;
+            break;
+        }
+    }
+    assert!(found, "archive should contain {filename}");
+}
+
+#[then(expr = "the output lists all files that would be included")]
+async fn pub_then_dry_run_lists_files(world: &mut PublishWorld) {
+    let dr = world.last_dry_run.as_ref().expect("dry run result");
+    assert!(!dr.files.is_empty(), "dry run should list files");
+}
+
+#[then(expr = "the output shows the estimated archive size")]
+async fn pub_then_dry_run_shows_size(world: &mut PublishWorld) {
+    let dr = world.last_dry_run.as_ref().expect("dry run result");
+    assert!(dr.estimated_size > 0, "estimated size should be > 0");
+}
+
+#[then(expr = "no archive file is created")]
+async fn pub_then_no_archive(world: &mut PublishWorld) {
+    let dir = world.plugin_path();
+    let aipm_files: Vec<_> = std::fs::read_dir(dir)
+        .expect("read dir")
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().is_some_and(|ext| ext == "aipm"))
+        .collect();
+    assert!(aipm_files.is_empty(), "no .aipm archive should be created");
+}
+
+#[then(expr = "the command fails with {string}")]
+async fn pub_then_command_fails(world: &mut PublishWorld, expected: String) {
+    if let Some(err) = &world.last_error {
+        assert!(err.contains(&expected), "expected error containing '{expected}', got: {err}");
+    } else if world.last_exit_code.is_some_and(|c| c != 0) {
+        let combined = format!("{}{}", world.last_stdout, world.last_stderr);
+        assert!(
+            combined.contains(&expected),
+            "expected stderr/stdout containing '{expected}', got: {combined}"
+        );
+    } else {
+        panic!("expected command to fail with '{expected}', but no error was recorded");
+    }
+}
+
+#[then(expr = "the package is packed into a .aipm archive")]
+async fn pub_then_packed(world: &mut PublishWorld) {
+    let result = world.last_publish_result.as_ref().expect("publish result");
+    assert!(result.is_ok(), "publish should succeed: {:?}", result.as_ref().err());
+}
+
+#[then(expr = "the archive is uploaded to the registry")]
+async fn pub_then_uploaded(world: &mut PublishWorld) {
+    let result = world.last_publish_result.as_ref().expect("publish result");
+    assert!(result.is_ok());
+    let pr = result.as_ref().unwrap();
+    assert!(pr.uploaded, "archive should be uploaded");
+}
+
+#[then(expr = "the registry contains {string} at version {string}")]
+async fn pub_then_registry_contains(world: &mut PublishWorld, name: String, version: String) {
+    assert!(world.registry.contains(&name, &version), "registry should contain {name}@{version}");
+}
+
+#[then(expr = "the package is validated")]
+async fn pub_then_validated(world: &mut PublishWorld) {
+    let result = world.last_publish_result.as_ref().expect("publish result");
+    assert!(result.is_ok(), "publish dry-run should validate: {:?}", result.as_ref().err());
+}
+
+#[then(expr = "the package is packed into an archive")]
+async fn pub_then_packed_archive(world: &mut PublishWorld) {
+    let result = world.last_publish_result.as_ref().expect("publish result");
+    assert!(result.is_ok(), "publish should pack: {:?}", result.as_ref().err());
+}
+
+#[then(expr = "the package is not uploaded to the registry")]
+async fn pub_then_not_uploaded(world: &mut PublishWorld) {
+    let result = world.last_publish_result.as_ref().expect("publish result");
+    assert!(result.is_ok());
+    let pr = result.as_ref().unwrap();
+    assert!(!pr.uploaded, "package should not be uploaded in dry-run");
+}
+
+#[then(expr = "the package is published under the {string} scope")]
+async fn pub_then_scoped(world: &mut PublishWorld, scope: String) {
+    let result = world.last_publish_result.as_ref().expect("publish result");
+    assert!(result.is_ok(), "publish should succeed: {:?}", result.as_ref().err());
+    let pr = result.as_ref().unwrap();
+    assert_eq!(pr.scope.as_deref(), Some(scope.as_str()), "package should be under scope {scope}");
+}
+
+// =========================================================================
+// Main — run lockfile and publish feature scenarios
+// =========================================================================
+
 fn main() {
-    let base = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/features/dependencies");
+    let lockfile_base = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/features/dependencies");
     futures::executor::block_on(LockfileWorld::cucumber().with_default_cli().filter_run_and_exit(
-        base,
+        lockfile_base,
         |feat, _, _| {
             let name = feat
                 .path
@@ -571,6 +1205,20 @@ fn main() {
                 .map(|n| n.to_string_lossy())
                 .unwrap_or_default();
             name.as_ref() == "lockfile.feature"
+        },
+    ));
+
+    let registry_base = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/features/registry");
+    futures::executor::block_on(PublishWorld::cucumber().with_default_cli().filter_run_and_exit(
+        registry_base,
+        |feat, _, _| {
+            let name = feat
+                .path
+                .as_deref()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy())
+                .unwrap_or_default();
+            name.as_ref() == "publish.feature"
         },
     ));
 }

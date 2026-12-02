@@ -124,3 +124,11 @@ Feature: Package publishing
     # expected error behavior when the subcommand is eventually added.
     # With the single-binary architecture, `aipm pack` and `aipm publish`
     # are author commands living alongside consumer commands.
+
+    Scenario: The aipm consumer binary does not have publish commands
+      When the user runs "aipm publish --help"
+      Then the command fails with "unrecognized subcommand"
+
+    Scenario: The aipm consumer binary does not have pack commands
+      When the user runs "aipm pack archive --help"
+      Then the command fails with "unrecognized subcommand"
