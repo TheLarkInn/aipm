@@ -1119,6 +1119,23 @@ mod tests {
     }
 
     #[test]
+    fn cycle_detection_skips_already_visited_nodes() {
+        // x fans out through a diamond (x->y->w, x->z->w); a second parent of x
+        // makes cycle detection walk the diamond and revisit w.
+        let mut reg = MockRegistry::new();
+        reg.add_package("a", vec![("1.0.0", vec![dep("x", "^1.0")])]);
+        reg.add_package("b", vec![("1.0.0", vec![dep("x", "^1.0")])]);
+        reg.add_package("x", vec![("1.0.0", vec![dep("y", "^1.0"), dep("z", "^1.0")])]);
+        reg.add_package("y", vec![("1.0.0", vec![dep("w", "^1.0")])]);
+        reg.add_package("z", vec![("1.0.0", vec![dep("w", "^1.0")])]);
+        reg.add_package("w", vec![("1.0.0", vec![])]);
+
+        let deps = vec![root_dep("a", "^1.0"), root_dep("b", "^1.0")];
+        let result = resolve(&deps, &BTreeMap::new(), &reg);
+        assert!(result.is_ok(), "acyclic diamond below a shared dep must resolve");
+    }
+
+    #[test]
     fn no_cycle_in_diamond() {
         // Diamond dependency (a->b, a->c, b->d, c->d) should not be a cycle.
         let mut reg = MockRegistry::new();
