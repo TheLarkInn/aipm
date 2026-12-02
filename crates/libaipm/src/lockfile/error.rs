@@ -31,7 +31,7 @@ pub enum Error {
     },
 
     /// The lockfile does not match the manifest (drift detected).
-    #[error("lockfile/manifest drift: {reason}")]
+    #[error("lockfile is out of date: {reason}")]
     Drift {
         /// Description of the drift.
         reason: String,
