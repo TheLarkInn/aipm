@@ -107,6 +107,12 @@ impl Requirement {
     pub fn matches(&self, version: &Version) -> bool {
         self.0.matches(&version.0)
     }
+    /// Returns `true` if this is an exact version pin (e.g. `=1.0.0`).
+    #[must_use]
+    pub fn is_exact(&self) -> bool {
+        let comparators = &self.0.comparators;
+        comparators.len() == 1 && comparators.first().is_some_and(|c| c.op == semver::Op::Exact)
+    }
 
     /// Select the highest version from `candidates` that satisfies this requirement.
     ///
@@ -349,5 +355,34 @@ mod tests {
         let v_fail = semver::Version::new(2, 0, 0);
         assert!(inner.matches(&v_ok));
         assert!(!inner.matches(&v_fail));
+    }
+}
+
+#[cfg(test)]
+mod exact_tests {
+    use super::*;
+
+    #[test]
+    fn is_exact_returns_true_for_exact_pin() {
+        let req = Requirement::parse("=1.0.0").unwrap();
+        assert!(req.is_exact());
+    }
+
+    #[test]
+    fn is_exact_returns_false_for_caret() {
+        let req = Requirement::parse("^1.0").unwrap();
+        assert!(!req.is_exact());
+    }
+
+    #[test]
+    fn is_exact_returns_false_for_tilde() {
+        let req = Requirement::parse("~1.0").unwrap();
+        assert!(!req.is_exact());
+    }
+
+    #[test]
+    fn is_exact_returns_false_for_wildcard() {
+        let req = Requirement::parse("1.*").unwrap();
+        assert!(!req.is_exact());
     }
 }

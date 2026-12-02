@@ -29,6 +29,26 @@ pub enum Error {
         /// Description of the version error.
         reason: String,
     },
+
+    /// A circular dependency was detected.
+    #[error("circular dependency detected: {}", format_cycle(cycle))]
+    Circular {
+        /// The cycle as a list of package names (last element depends on the first).
+        cycle: Vec<String>,
+    },
+}
+
+/// Format a dependency cycle as "a -> b -> c -> a".
+fn format_cycle(cycle: &[String]) -> String {
+    if cycle.is_empty() {
+        return String::new();
+    }
+    let mut result = cycle.join(" -> ");
+    if let Some(first) = cycle.first() {
+        result.push_str(" -> ");
+        result.push_str(first);
+    }
+    result
 }
 
 /// Detailed information about a version conflict.
@@ -261,5 +281,35 @@ mod tests {
 
         let msg = err.to_string();
         assert!(msg.contains("root -> pkg"));
+    }
+}
+
+#[cfg(test)]
+mod cycle_tests {
+    use super::*;
+
+    #[test]
+    fn format_cycle_empty() {
+        assert_eq!(format_cycle(&[]), "");
+    }
+
+    #[test]
+    fn format_cycle_single() {
+        let cycle = vec!["a".to_string()];
+        assert_eq!(format_cycle(&cycle), "a -> a");
+    }
+
+    #[test]
+    fn format_cycle_multiple() {
+        let cycle = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+        assert_eq!(format_cycle(&cycle), "a -> b -> c -> a");
+    }
+
+    #[test]
+    fn circular_error_display() {
+        let err = Error::Circular { cycle: vec!["a".to_string(), "b".to_string()] };
+        let msg = err.to_string();
+        assert!(msg.contains("circular dependency detected"));
+        assert!(msg.contains("a -> b -> a"));
     }
 }
