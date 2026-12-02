@@ -1454,6 +1454,46 @@ mod tests {
     }
 
     #[test]
+    fn merge_features_activates_optional_dep_for_already_activated_package() {
+        let mut reg = MockRegistry::new();
+        let mut features = BTreeMap::new();
+        features.insert("deep-analysis".to_string(), vec!["dep:heavy-analyzer".to_string()]);
+
+        reg.packages.insert(
+            "my-plugin".to_string(),
+            vec![VersionEntry {
+                name: "my-plugin".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "heavy-analyzer".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec![],
+                    optional: true,
+                    default_features: true,
+                }],
+                cksum: "sha512-test".to_string(),
+                features,
+                yanked: false,
+            }],
+        );
+        reg.add_package("heavy-analyzer", vec![("1.0.0", vec![])]);
+
+        // The queue is processed from the back: the plain dep activates first,
+        // then the feature-requesting dep merges into the activated package.
+        let deps = vec![
+            root_dep_with_features("my-plugin", "^1.0", vec!["deep-analysis"]),
+            root_dep("my-plugin", "^1.0"),
+        ];
+        let result = resolve(&deps, &BTreeMap::new(), &reg);
+        assert!(result.is_ok(), "resolve failed: {result:?}");
+        let packages = result.map(|r| r.packages).unwrap_or_default();
+        assert!(
+            packages.iter().any(|p| p.name == "heavy-analyzer"),
+            "optional dep should be pulled in by the merged feature"
+        );
+    }
+
+    #[test]
     fn feature_computation_basics() {
         // Test the compute_active_features function directly
         let mut feature_defs = BTreeMap::new();
