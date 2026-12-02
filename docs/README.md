@@ -68,6 +68,7 @@ Quality rules enforced by `aipm lint`:
 | [missing-manifest](rules/plugin/missing-manifest.md) | error | Plugin directory is missing `.claude-plugin/plugin.json` |
 | [missing-registration](rules/plugin/missing-registration.md) | error | Plugin directory is not listed in `marketplace.json` |
 | [required-fields](rules/plugin/required-fields.md) | error | `plugin.json` is missing one or more required fields |
+| [runtime-requirements](rules/plugin/runtime-requirements.md) | error | `aipm.toml` `[environment]` section contains invalid runtime requirements |
 
 ### `marketplace/`
 
