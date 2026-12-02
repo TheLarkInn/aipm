@@ -551,6 +551,15 @@ mod tests {
         assert_eq!(rec.calls.into_inner().expect("lock"), expected);
     }
 
+    #[test]
+    fn write_file_with_parents_no_parent_skips_create_dir_all() {
+        // An empty path has parent() == None, so both create_dir_all and
+        // the empty-check are bypassed entirely — only write_file runs.
+        let rec = RecordingFs::default();
+        assert!(rec.write_file_with_parents(Path::new(""), b"data").is_ok());
+        let expected = vec![("write_file", std::path::PathBuf::from(""))];
+        assert_eq!(rec.calls.into_inner().expect("lock"), expected);
+    }
     // ---- read_or_default tests (JSON) ----
 
     #[derive(Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
