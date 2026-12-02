@@ -386,3 +386,14 @@ mod exact_tests {
         assert!(!req.is_exact());
     }
 }
+
+#[cfg(test)]
+mod compound_tests {
+    use super::*;
+
+    #[test]
+    fn is_exact_returns_false_for_compound_range() {
+        let req = Requirement::parse(">=1.0, <2.0").unwrap();
+        assert!(!req.is_exact());
+    }
+}
