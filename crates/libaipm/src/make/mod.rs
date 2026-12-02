@@ -485,10 +485,10 @@ mod tests {
         );
 
         assert!(
-            result
-                .actions
-                .iter()
-                .any(|a| matches!(a, Action::PluginRegistered { name, .. } if name == "my-skill")),
+            result.actions.iter().any(|a| match a {
+                Action::PluginRegistered { name, .. } => name == "my-skill",
+                _ => false,
+            }),
             "expected PluginRegistered for my-skill"
         );
 
@@ -498,10 +498,10 @@ mod tests {
         );
 
         assert!(
-            result
-                .actions
-                .iter()
-                .any(|a| matches!(a, Action::PluginCreated { name, .. } if name == "my-skill")),
+            result.actions.iter().any(|a| match a {
+                Action::PluginCreated { name, .. } => name == "my-skill",
+                _ => false,
+            }),
             "expected PluginCreated for my-skill"
         );
     }
@@ -543,7 +543,10 @@ mod tests {
         // Check summary — last action should be PluginCreated with 3 features.
         let last = result.actions.last();
         assert!(
-            matches!(last, Some(Action::PluginCreated { features, .. }) if features.len() == 3),
+            match last {
+                Some(Action::PluginCreated { features, .. }) => features.len() == 3,
+                _ => false,
+            },
             "last action should be PluginCreated with 3 features"
         );
     }
@@ -709,10 +712,10 @@ mod tests {
 
         // Verify the style markdown file was written
         assert!(
-            result.actions.iter().any(|a| matches!(
-                a,
-                Action::FileWritten { description, .. } if description == "Output style"
-            )),
+            result.actions.iter().any(|a| match a {
+                Action::FileWritten { description, .. } => description == "Output style",
+                _ => false,
+            }),
             "expected FileWritten for Output style"
         );
 
@@ -724,10 +727,11 @@ mod tests {
 
         // Verify the summary action lists output-style
         assert!(
-            result.actions.iter().any(|a| matches!(
-                a,
-                Action::PluginCreated { features, .. } if features.contains(&"output-style".to_string())
-            )),
+            result.actions.iter().any(|a| match a {
+                Action::PluginCreated { features, .. } =>
+                    features.contains(&"output-style".to_string()),
+                _ => false,
+            }),
             "PluginCreated should list output-style feature"
         );
     }
@@ -751,10 +755,10 @@ mod tests {
 
         // Verify the LSP config file was written
         assert!(
-            result.actions.iter().any(|a| matches!(
-                a,
-                Action::FileWritten { description, .. } if description == "LSP server config"
-            )),
+            result.actions.iter().any(|a| match a {
+                Action::FileWritten { description, .. } => description == "LSP server config",
+                _ => false,
+            }),
             "expected FileWritten for LSP server config"
         );
 
@@ -803,10 +807,10 @@ mod tests {
 
         // Verify the .gitkeep placeholder was written
         assert!(
-            result.actions.iter().any(|a| matches!(
-                a,
-                Action::FileWritten { description, .. } if description == "Extension placeholder"
-            )),
+            result.actions.iter().any(|a| match a {
+                Action::FileWritten { description, .. } => description == "Extension placeholder",
+                _ => false,
+            }),
             "expected FileWritten for Extension placeholder"
         );
 
@@ -836,10 +840,10 @@ mod tests {
 
         // Verify MCP config file was written
         assert!(
-            result.actions.iter().any(|a| matches!(
-                a,
-                Action::FileWritten { description, .. } if description == "MCP server config"
-            )),
+            result.actions.iter().any(|a| match a {
+                Action::FileWritten { description, .. } => description == "MCP server config",
+                _ => false,
+            }),
             "expected FileWritten for MCP server config"
         );
 
@@ -889,16 +893,17 @@ mod tests {
 
         // Should see PluginAlreadyRegistered instead of PluginRegistered
         assert!(
-            result.actions.iter().any(|a| matches!(
-                a,
-                Action::PluginAlreadyRegistered { name } if name == "pre-registered"
-            )),
+            result.actions.iter().any(|a| match a {
+                Action::PluginAlreadyRegistered { name } => name == "pre-registered",
+                _ => false,
+            }),
             "expected PluginAlreadyRegistered for pre-registered"
         );
         assert!(
-            !result.actions.iter().any(
-                |a| matches!(a, Action::PluginRegistered { name, .. } if name == "pre-registered")
-            ),
+            !result.actions.iter().any(|a| match a {
+                Action::PluginRegistered { name, .. } => name == "pre-registered",
+                _ => false,
+            }),
             "should NOT see PluginRegistered for pre-registered"
         );
     }
@@ -931,10 +936,11 @@ mod tests {
 
         // Should see PluginAlreadyEnabled instead of PluginEnabled
         assert!(
-            result.actions.iter().any(|a| matches!(
-                a,
-                Action::PluginAlreadyEnabled { plugin_key } if plugin_key.contains("already-enabled")
-            )),
+            result.actions.iter().any(|a| match a {
+                Action::PluginAlreadyEnabled { plugin_key } =>
+                    plugin_key.contains("already-enabled"),
+                _ => false,
+            }),
             "expected PluginAlreadyEnabled for already-enabled"
         );
         assert!(
@@ -1040,10 +1046,10 @@ mod tests {
 
         // Plugin should still be created.
         assert!(
-            result
-                .actions
-                .iter()
-                .any(|a| matches!(a, Action::PluginCreated { name, .. } if name == "root-plugin")),
+            result.actions.iter().any(|a| match a {
+                Action::PluginCreated { name, .. } => name == "root-plugin",
+                _ => false,
+            }),
             "expected PluginCreated for root-plugin"
         );
 
@@ -1085,10 +1091,10 @@ mod tests {
 
         // Summary action should record engine = "both".
         assert!(
-            result.actions.iter().any(|a| matches!(
-                a,
-                Action::PluginCreated { engine, .. } if engine == "both"
-            )),
+            result.actions.iter().any(|a| match a {
+                Action::PluginCreated { engine, .. } => engine == "both",
+                _ => false,
+            }),
             "PluginCreated should record engine = 'both'"
         );
     }
@@ -1120,9 +1126,10 @@ mod tests {
         let result = result.unwrap_or_else(|_| PluginResult { actions: Vec::new() });
 
         assert!(
-            result.actions.iter().any(
-                |a| matches!(a, Action::PluginAlreadyRegistered { name, .. } if name == "existing-skill")
-            ),
+            result.actions.iter().any(|a| match a {
+                Action::PluginAlreadyRegistered { name, .. } => name == "existing-skill",
+                _ => false,
+            }),
             "expected PluginAlreadyRegistered when plugin already in marketplace"
         );
     }
@@ -1186,10 +1193,10 @@ mod tests {
             "expected DirectoryCreated for commands/"
         );
         assert!(
-            result.actions.iter().any(|a| matches!(
-                a,
-                Action::FileWritten { description, .. } if description == "Command placeholder"
-            )),
+            result.actions.iter().any(|a| match a {
+                Action::FileWritten { description, .. } => description == "Command placeholder",
+                _ => false,
+            }),
             "expected FileWritten for Command placeholder"
         );
 
@@ -1201,10 +1208,10 @@ mod tests {
 
         // PluginCreated summary should include "command" feature name.
         assert!(
-            result.actions.iter().any(|a| matches!(
-                a,
-                Action::PluginCreated { features, .. } if features.contains(&"command".to_string())
-            )),
+            result.actions.iter().any(|a| match a {
+                Action::PluginCreated { features, .. } => features.contains(&"command".to_string()),
+                _ => false,
+            }),
             "PluginCreated should list command feature"
         );
     }
@@ -1243,10 +1250,10 @@ mod tests {
         let result = result.unwrap_or_else(|_| PluginResult { actions: Vec::new() });
 
         assert!(
-            result
-                .actions
-                .iter()
-                .any(|a| matches!(a, Action::PluginAlreadyRegistered { name } if name == "pre-registered")),
+            result.actions.iter().any(|a| match a {
+                Action::PluginAlreadyRegistered { name } => name == "pre-registered",
+                _ => false,
+            }),
             "expected PluginAlreadyRegistered action when plugin is pre-registered"
         );
         assert!(
@@ -1359,7 +1366,10 @@ mod failing_fs_tests {
 
     fn assert_io_err(result: Result<PluginResult, Error>, needle: &str) {
         assert!(
-            matches!(&result, Err(Error::Io(e)) if e.to_string().contains(needle)),
+            match &result {
+                Err(Error::Io(e)) => e.to_string().contains(needle),
+                _ => false,
+            },
             "expected Io error containing {needle:?}, got {result:?}"
         );
     }
