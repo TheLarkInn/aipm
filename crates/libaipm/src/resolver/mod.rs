@@ -1060,10 +1060,10 @@ mod tests {
         let deps = vec![root_dep("skill-a", "^1.0"), root_dep("skill-b", "^1.0")];
         let result = resolve(&deps, &BTreeMap::new(), &reg);
 
-        assert!(result.is_err());
-        if let Err(Error::Conflict(detail)) = &result {
-            assert_eq!(detail.name, "common-util");
-        }
+        assert!(
+            matches!(&result, Err(Error::Conflict(detail)) if detail.name == "common-util"),
+            "expected Conflict error for common-util, got {result:?}",
+        );
     }
 
     #[test]
@@ -2132,5 +2132,198 @@ mod tests {
             .expect("common should be in resolution");
         assert!(common.features.contains("feat-a"), "expected feat-a, got {:?}", common.features);
         assert!(common.features.contains("feat-b"), "expected feat-b, got {:?}", common.features);
+    }
+
+    #[test]
+    fn merge_features_skips_already_present_optional_dep() {
+        // Exercises the true (continue) branch at line 259 in merge_features:
+        // when an optional dep activated by a feature is already in dependencies.
+        let mut plugin_features = BTreeMap::new();
+        plugin_features.insert("feat-a".to_string(), vec!["dep:heavy".to_string()]);
+        plugin_features.insert("feat-b".to_string(), vec!["dep:heavy".to_string()]);
+
+        let mut packages = BTreeMap::new();
+        packages.insert(
+            "a".to_string(),
+            vec![VersionEntry {
+                name: "a".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "plugin".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec!["feat-a".to_string()],
+                    optional: false,
+                    default_features: true,
+                }],
+                cksum: "sha512-a".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "b".to_string(),
+            vec![VersionEntry {
+                name: "b".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "plugin".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec!["feat-b".to_string()],
+                    optional: false,
+                    default_features: true,
+                }],
+                cksum: "sha512-b".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "plugin".to_string(),
+            vec![VersionEntry {
+                name: "plugin".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "heavy".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec![],
+                    optional: true,
+                    default_features: true,
+                }],
+                cksum: "sha512-plugin".to_string(),
+                features: plugin_features,
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "heavy".to_string(),
+            vec![VersionEntry {
+                name: "heavy".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![],
+                cksum: "sha512-heavy".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        let registry = MockRegistry { packages };
+        let root_deps = vec![root_dep("a", "^1.0"), root_dep("b", "^1.0")];
+        let res =
+            resolve(&root_deps, &BTreeMap::new(), &registry).expect("resolution should succeed");
+        let plugin = res
+            .packages
+            .iter()
+            .find(|p| p.name == "plugin")
+            .expect("plugin should be in resolution");
+        assert!(plugin.features.contains("feat-a"), "expected feat-a");
+        assert!(plugin.features.contains("feat-b"), "expected feat-b");
+        let heavy = res.packages.iter().find(|p| p.name == "heavy");
+        assert!(heavy.is_some(), "heavy should still be in resolution");
+    }
+
+    #[test]
+    fn merge_features_queues_new_optional_dep() {
+        // Exercises the Some branch at line 262 in merge_features:
+        // a new feature activates an optional dep not previously present.
+        let mut plugin_features = BTreeMap::new();
+        plugin_features.insert("extra".to_string(), vec!["dep:addon".to_string()]);
+
+        let mut packages = BTreeMap::new();
+        packages.insert(
+            "a".to_string(),
+            vec![VersionEntry {
+                name: "a".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "plugin".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec![],
+                    optional: false,
+                    default_features: true,
+                }],
+                cksum: "sha512-a".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "b".to_string(),
+            vec![VersionEntry {
+                name: "b".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "plugin".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec!["extra".to_string()],
+                    optional: false,
+                    default_features: true,
+                }],
+                cksum: "sha512-b".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "plugin".to_string(),
+            vec![VersionEntry {
+                name: "plugin".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "addon".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec![],
+                    optional: true,
+                    default_features: true,
+                }],
+                cksum: "sha512-plugin".to_string(),
+                features: plugin_features,
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "addon".to_string(),
+            vec![VersionEntry {
+                name: "addon".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![],
+                cksum: "sha512-addon".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        let registry = MockRegistry { packages };
+        // b first so a is popped first (LIFO) and plugin is activated without features
+        let root_deps = vec![root_dep("b", "^1.0"), root_dep("a", "^1.0")];
+        let res =
+            resolve(&root_deps, &BTreeMap::new(), &registry).expect("resolution should succeed");
+        let plugin = res
+            .packages
+            .iter()
+            .find(|p| p.name == "plugin")
+            .expect("plugin should be in resolution");
+        assert!(plugin.features.contains("extra"), "expected extra feature");
+        let addon = res.packages.iter().find(|p| p.name == "addon");
+        assert!(addon.is_some(), "addon should be resolved after feature merge queued it");
+    }
+
+    #[test]
+    fn detect_cycle_revisits_node_in_diamond() {
+        // Exercises the true branch at line 479 in detect_cycle:
+        // BFS encounters a node already visited via a different path.
+        // Graph: a -> {b, c}, b -> d, c -> d, d -> a (cycle with diamond)
+        let mut reg = MockRegistry::new();
+        reg.add_package("a", vec![("1.0.0", vec![dep("b", "^1.0"), dep("c", "^1.0")])]);
+        reg.add_package("b", vec![("1.0.0", vec![dep("d", "^1.0")])]);
+        reg.add_package("c", vec![("1.0.0", vec![dep("d", "^1.0")])]);
+        reg.add_package("d", vec![("1.0.0", vec![dep("a", "^1.0")])]);
+
+        let deps = vec![root_dep("a", "^1.0")];
+        let result = resolve(&deps, &BTreeMap::new(), &reg);
+
+        assert!(result.is_err());
+        let err_msg = result.err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(
+            err_msg.contains("circular dependency detected"),
+            "expected circular dependency error, got: {err_msg}"
+        );
     }
 }
