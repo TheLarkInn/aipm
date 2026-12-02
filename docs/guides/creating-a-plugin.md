@@ -9,8 +9,18 @@ mkdir my-skill && cd my-skill
 aipm pack init
 ```
 
-When run on a TTY without `--yes`, an interactive wizard prompts for a name and plugin type.
+When run on a TTY without `--yes`, an interactive wizard prompts for a name and plugin type. If a `.claude-plugin/plugin.json` file exists in the target directory, the wizard pre-fills the name and description from it.
 
+
+## Auto-detection from plugin.json
+
+When the target directory already contains `.claude-plugin/plugin.json`, `aipm pack init` reads it and pre-fills the interactive wizard:
+
+- **name** — used as the default package name placeholder.
+- **description** — used as the default description placeholder.
+
+
+Explicit flags take precedence: `--name` overrides the detected name. If the file is missing, unreadable, or contains invalid JSON, auto-detection is silently skipped and the wizard falls back to its normal defaults (directory name for the package name, generic placeholder for description).
 ## Plugin types
 
 | Type | Directory layout | Use case |
@@ -131,7 +141,7 @@ aipm pack init [OPTIONS] [DIR]
 | Flag | Description |
 |------|-------------|
 | `-y, --yes` | Skip interactive prompts, use defaults |
-| `--name <NAME>` | Package name (defaults to directory name) |
+| `--name <NAME>` | Package name (overrides auto-detected name; defaults to directory name) |
 | `--type <TYPE>` | Plugin type: `skill`, `agent`, `mcp`, `hook`, `lsp`, `composite` |
 
 See also: [`aipm pack init`](../../README.md#aipm-pack-init), [Manifest format](../../README.md#manifest-format-aipmtoml), [`docs/guides/local-development.md`](./local-development.md).
