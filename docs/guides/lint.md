@@ -317,6 +317,7 @@ All available rules, grouped by category:
 | [`plugin/missing-manifest`](../rules/plugin/missing-manifest.md) | error | Plugin directory is missing `.claude-plugin/plugin.json` |
 | [`plugin/missing-registration`](../rules/plugin/missing-registration.md) | error | Plugin directory is not listed in `marketplace.json` |
 | [`plugin/required-fields`](../rules/plugin/required-fields.md) | error | `plugin.json` is missing one or more required fields |
+| [`plugin/runtime-requirements`](../rules/plugin/runtime-requirements.md) | error | `aipm.toml` `[environment]` section contains invalid runtime requirements |
 
 ### `marketplace/`
 
