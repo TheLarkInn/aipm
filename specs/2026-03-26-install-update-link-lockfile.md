@@ -449,6 +449,8 @@ pub struct LockedPackage {
 | `aipm install --locked` | Fail if lockfile doesn't match manifest. Zero network resolution. |
 | `aipm update [pkg]` | Re-resolve to latest compatible. If `pkg` given, only update that dep. |
 
+> **Workspace root redirect ([#6929](https://github.com/TheLarkInn/aipm/pull/6929)):** When `aipm install` or `aipm update` is invoked from a workspace member subdirectory, the CLI discovers the workspace root via `find_workspace_root()` and redirects all manifest/lockfile paths to the root. A bare `aipm install` and any `aipm update` invocation transparently redirect; `aipm install <pkg>` from a member subdir returns an error because the package should be added to the workspace root manifest.
+
 **Reconciliation algorithm:**
 1. Parse current lockfile and current manifest
 2. Diff the dependency sets: identify added, removed, and changed deps
