@@ -388,10 +388,12 @@ aipm pack init [OPTIONS] [DIR]
 | Flag | Description |
 |------|-------------|
 | `-y, --yes` | Skip interactive prompts |
-| `--name <NAME>` | Package name (defaults to directory name) |
+| `--name <NAME>` | Package name (overrides auto-detected name; defaults to directory name) |
 | `--type <TYPE>` | Plugin type: `skill`, `agent`, `mcp`, `hook`, `lsp`, `composite` |
 
 Generates an `aipm.toml` manifest and type-appropriate directory structure.
+
+**Auto-detection:** When an existing `.claude-plugin/plugin.json` is present in the target directory, the interactive wizard pre-fills the package name and description from it. The `--name` flag overrides the detected name. Missing or invalid `plugin.json` files are silently ignored.
 
 See also: [`docs/guides/creating-a-plugin.md`](docs/guides/creating-a-plugin.md) for a full authoring walkthrough.
 
