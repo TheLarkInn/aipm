@@ -431,3 +431,22 @@ mod tests {
         assert_eq!(result.ok().flatten(), Some(EngineSet::empty()),);
     }
 }
+
+#[cfg(test)]
+mod branch_coverage_tests {
+    use super::*;
+
+    /// Exercise the JSON monomorphization of `engine_set_serde::deserialize`
+    /// with an array of only unknown engine names, covering the
+    /// `set.is_empty()` = true error branch in that generic instantiation.
+    #[test]
+    fn engine_set_serde_json_all_unknown_engines_errors() {
+        use serde::de::IntoDeserializer;
+        let de: serde_json::Value = serde_json::Value::Array(vec![serde_json::Value::String(
+            "nonexistent-engine".to_owned(),
+        )]);
+        let result: Result<Option<EngineSet>, serde_json::Error> =
+            engine_set_serde::deserialize(de.into_deserializer());
+        assert!(result.is_err(), "all-unknown engine list should fail");
+    }
+}
