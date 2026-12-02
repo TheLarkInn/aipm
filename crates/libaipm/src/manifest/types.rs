@@ -402,4 +402,32 @@ mod tests {
             engine_set_serde::deserialize(de.into_deserializer());
         assert!(result.is_err(), "deserializing a number should fail");
     }
+
+    /// Exercise the JSON monomorphization of `engine_set_serde::deserialize`
+    /// with a valid non-empty array containing a known engine name, covering
+    /// the `Some(names)` → non-empty → `from_name` Some → `!set.is_empty()`
+    /// success path that the TOML-based tests only cover through a different
+    /// generic instantiation.
+    #[test]
+    fn engine_set_serde_json_array_with_known_engine() {
+        use serde::de::IntoDeserializer;
+        let de: serde_json::Value =
+            serde_json::Value::Array(vec![serde_json::Value::String("claude".to_owned())]);
+        let result: Result<Option<EngineSet>, serde_json::Error> =
+            engine_set_serde::deserialize(de.into_deserializer());
+        assert!(result.is_ok(), "deserializing known engine array should succeed: {result:?}");
+        assert_eq!(result.ok().flatten(), Some(libaipm_engine_spec::EngineSet::CLAUDE),);
+    }
+
+    /// Exercise the JSON monomorphization with an empty array, covering the
+    /// `names.is_empty()` = true branch in that instantiation.
+    #[test]
+    fn engine_set_serde_json_empty_array() {
+        use serde::de::IntoDeserializer;
+        let de: serde_json::Value = serde_json::Value::Array(vec![]);
+        let result: Result<Option<EngineSet>, serde_json::Error> =
+            engine_set_serde::deserialize(de.into_deserializer());
+        assert!(result.is_ok(), "deserializing empty array should succeed: {result:?}");
+        assert_eq!(result.ok().flatten(), Some(EngineSet::empty()),);
+    }
 }
