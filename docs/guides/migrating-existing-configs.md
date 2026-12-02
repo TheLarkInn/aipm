@@ -14,6 +14,12 @@ aipm migrate
 
 When run interactively on a TTY, `aipm migrate` asks whether to remove the original source files after a successful migration.
 
+> **Tip**: If the `.ai/` directory does not exist yet, `aipm migrate`
+> automatically runs `aipm init --marketplace` before migrating. It detects
+> which engine source directories (`.claude/`, `.github/`) are present and
+> configures the marketplace accordingly. There is no need to run `aipm init`
+> manually first.
+
 ## Dry-run preview
 
 Always start with `--dry-run` to understand what will change:
