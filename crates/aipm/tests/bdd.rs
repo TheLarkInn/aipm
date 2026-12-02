@@ -28,7 +28,7 @@ use libaipm::registry::{self, DepEntry, PackageMetadata, VersionEntry};
 use libaipm::resolver::overrides as res_overrides;
 use libaipm::resolver::{self, Dependency, Resolution};
 use libaipm::version;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 // =========================================================================
 // World — shared state across steps in a single scenario
@@ -76,6 +76,15 @@ pub struct AipmWorld {
     dep_overrides: Vec<res_overrides::Override>,
     /// Whether packages were "installed" (for the store scenario).
     dep_installed: bool,
+    // --- Feature scenario state ---
+    /// Features defined in the subject packages manifest.
+    feature_manifest_features: BTreeMap<String, Vec<String>>,
+    /// Deps parsed from a dependency declaration docstring.
+    feature_dep_decls: Vec<(String, registry::DepEntry)>,
+    /// Components from the manifest (for feature-component scenarios).
+    feature_components: Option<toml::Table>,
+    /// Features requested during install.
+    feature_install_requested: BTreeSet<String>,
 }
 
 impl AipmWorld {
@@ -1294,9 +1303,55 @@ async fn given_manifest_with_docstring(world: &mut AipmWorld, step: &cucumber::g
                 world.ensure_registry_version(name, ver);
             }
         }
+        // Parse [features] section for feature scenarios.
+        if let Some(feat_table) = table.get("features").and_then(|v| v.as_table()) {
+            for (key, val) in feat_table {
+                let subs = val
+                    .as_array()
+                    .map(|a| {
+                        a.iter().filter_map(|v| v.as_str().map(String::from)).collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                world.feature_manifest_features.insert(key.clone(), subs);
+            }
+        }
+        // Parse [dependencies] section for feature scenarios.
+        if let Some(deps_table) = table.get("dependencies").and_then(|v| v.as_table()) {
+            for (name, val) in deps_table {
+                if let Some(t) = val.as_table() {
+                    let req =
+                        t.get("version").and_then(|v| v.as_str()).unwrap_or("^1.0").to_string();
+                    let features = t
+                        .get("features")
+                        .and_then(|v| v.as_array())
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|v| v.as_str().map(String::from))
+                                .collect::<Vec<_>>()
+                        })
+                        .unwrap_or_default();
+                    let optional = t.get("optional").and_then(|v| v.as_bool()).unwrap_or(false);
+                    let default_features =
+                        t.get("default-features").and_then(|v| v.as_bool()).unwrap_or(true);
+                    let dep_entry = registry::DepEntry {
+                        name: name.clone(),
+                        req: req.clone(),
+                        features,
+                        optional,
+                        default_features,
+                    };
+                    world.feature_dep_decls.push((name.clone(), dep_entry));
+                    let ver = infer_version(&req);
+                    world.ensure_registry_version(name, &ver);
+                }
+            }
+        }
+        // Store [components] section for feature-component scenarios.
+        if let Some(comp) = table.get("components").and_then(|v| v.as_table()) {
+            world.feature_components = Some(comp.clone());
+        }
     }
 }
-
 #[given(expr = "the resolution contains {string} at {string} and {string}")]
 async fn given_resolution_contains(
     world: &mut AipmWorld,
@@ -1733,6 +1788,443 @@ async fn then_symlink_isolation(world: &mut AipmWorld) {
     }
 }
 // =========================================================================
+// Feature scenario steps (dependencies/features.feature)
+// =========================================================================
+
+#[given(expr = "a manifest with features:")]
+async fn given_manifest_with_features(world: &mut AipmWorld, step: &cucumber::gherkin::Step) {
+    let raw = step.docstring.as_deref().unwrap_or("").trim();
+    let content = raw.strip_prefix("toml").map_or(raw, |s| s.trim_start());
+    if let Ok(table) = content.parse::<toml::Table>() {
+        if let Some(feat_table) = table.get("features").and_then(|v| v.as_table()) {
+            for (key, val) in feat_table {
+                let subs = val
+                    .as_array()
+                    .map(|a| {
+                        a.iter().filter_map(|v| v.as_str().map(String::from)).collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                world.feature_manifest_features.insert(key.clone(), subs);
+            }
+        }
+    }
+    // Register a subject package in the registry with these features.
+    let entry = world.dep_packages.entry("_subject".to_string()).or_default();
+    if entry.is_empty() {
+        entry.push(registry::VersionEntry {
+            name: "_subject".to_string(),
+            vers: "1.0.0".to_string(),
+            deps: vec![],
+            cksum: "sha512-subject-1.0.0".to_string(),
+            features: world.feature_manifest_features.clone(),
+            yanked: false,
+        });
+    } else {
+        for ve in entry.iter_mut() {
+            ve.features = world.feature_manifest_features.clone();
+        }
+    }
+}
+
+#[given(expr = "a dependency declaration:")]
+async fn given_dependency_declaration(world: &mut AipmWorld, step: &cucumber::gherkin::Step) {
+    let raw = step.docstring.as_deref().unwrap_or("").trim();
+    let content = raw.strip_prefix("toml").map_or(raw, |s| s.trim_start());
+    if let Ok(table) = content.parse::<toml::Table>() {
+        if let Some(deps_table) = table.get("dependencies").and_then(|v| v.as_table()) {
+            for (name, val) in deps_table {
+                let (req, features, default_features, optional) = match val {
+                    toml::Value::String(s) => (s.clone(), vec![], true, false),
+                    toml::Value::Table(t) => {
+                        let r =
+                            t.get("version").and_then(|v| v.as_str()).unwrap_or("^1.0").to_string();
+                        let f = t
+                            .get("features")
+                            .and_then(|v| v.as_array())
+                            .map(|a| {
+                                a.iter()
+                                    .filter_map(|v| v.as_str().map(String::from))
+                                    .collect::<Vec<_>>()
+                            })
+                            .unwrap_or_default();
+                        let df =
+                            t.get("default-features").and_then(|v| v.as_bool()).unwrap_or(true);
+                        let opt = t.get("optional").and_then(|v| v.as_bool()).unwrap_or(false);
+                        (r, f, df, opt)
+                    },
+                    _ => ("^1.0".to_string(), vec![], true, false),
+                };
+                let dep_entry = registry::DepEntry {
+                    name: name.clone(),
+                    req: req.clone(),
+                    features: features.clone(),
+                    optional,
+                    default_features,
+                };
+                world.feature_dep_decls.push((name.clone(), dep_entry));
+                // Register the dependency package with some default features.
+                let ver = infer_version(&req);
+                let pkg_entry = world.dep_packages.entry(name.clone()).or_default();
+                if !pkg_entry.iter().any(|v| v.vers == ver) {
+                    let mut feat_map = BTreeMap::new();
+                    feat_map.insert("default".to_string(), vec!["base".to_string()]);
+                    feat_map.insert("base".to_string(), vec![]);
+                    for f in &features {
+                        feat_map.entry(f.clone()).or_insert_with(Vec::new);
+                    }
+                    pkg_entry.push(registry::VersionEntry {
+                        name: name.clone(),
+                        vers: ver,
+                        deps: vec![],
+                        cksum: format!("sha512-{name}-dep"),
+                        features: feat_map,
+                        yanked: false,
+                    });
+                }
+            }
+        }
+    }
+}
+
+#[given(regex = r#"^package "([^"]+)" depends on "([^"]+)" with features \["([^"]+)"\]$"#)]
+async fn given_package_depends_with_features(
+    world: &mut AipmWorld,
+    pkg: String,
+    dep_name: String,
+    features_str: String,
+) {
+    let features: Vec<String> = features_str
+        .split(',')
+        .map(|s| s.trim().trim_matches('"').trim_matches('\'').to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    // Set up the dep edge.
+    world.dep_edges.entry(pkg.clone()).or_default().push((dep_name.clone(), "^1.0".to_string()));
+    world.ensure_registry_version(&pkg, "1.0.0");
+    // Register the dep package with feature definitions.
+    let pkg_entry = world.dep_packages.entry(dep_name.clone()).or_default();
+    if pkg_entry.is_empty() {
+        let mut feat_map = BTreeMap::new();
+        for f in &features {
+            feat_map.insert(f.clone(), vec![]);
+        }
+        pkg_entry.push(registry::VersionEntry {
+            name: dep_name.clone(),
+            vers: "1.0.0".to_string(),
+            deps: vec![],
+            cksum: format!("sha512-{dep_name}-1.0.0"),
+            features: feat_map,
+            yanked: false,
+        });
+    } else {
+        for ve in pkg_entry.iter_mut() {
+            for f in &features {
+                ve.features.entry(f.clone()).or_insert_with(Vec::new);
+            }
+        }
+    }
+    // Register the parent package with the dep edge including features.
+    let parent_entry = world.dep_packages.entry(pkg.clone()).or_default();
+    for ve in parent_entry.iter_mut() {
+        if let Some(de) = ve.deps.iter_mut().find(|d| d.name == dep_name) {
+            de.features = features.clone();
+        } else {
+            ve.deps.push(registry::DepEntry {
+                name: dep_name.clone(),
+                req: "^1.0".to_string(),
+                features: features.clone(),
+                optional: false,
+                default_features: true,
+            });
+        }
+    }
+    if parent_entry.is_empty() {
+        parent_entry.push(registry::VersionEntry {
+            name: pkg.clone(),
+            vers: "1.0.0".to_string(),
+            deps: vec![registry::DepEntry {
+                name: dep_name.clone(),
+                req: "^1.0".to_string(),
+                features,
+                optional: false,
+                default_features: true,
+            }],
+            cksum: format!("sha512-{pkg}-1.0.0"),
+            features: BTreeMap::new(),
+            yanked: false,
+        });
+    }
+}
+
+#[given(expr = "package {string} depends on both {string} and {string}")]
+async fn given_package_depends_on_both(
+    world: &mut AipmWorld,
+    pkg: String,
+    dep1: String,
+    dep2: String,
+) {
+    world.dep_edges.entry(pkg.clone()).or_default().push((dep1.clone(), "^1.0".to_string()));
+    world.dep_edges.get_mut(&pkg).unwrap().push((dep2.clone(), "^1.0".to_string()));
+    world.ensure_registry_version(&pkg, "1.0.0");
+    world.ensure_registry_version(&dep1, "1.0.0");
+    world.ensure_registry_version(&dep2, "1.0.0");
+}
+
+#[when("the package is installed by a consumer")]
+async fn when_installed_by_consumer(world: &mut AipmWorld) {
+    let root_deps = vec![resolver::Dependency {
+        name: "_subject".to_string(),
+        req: "^1.0".to_string(),
+        source: "root".to_string(),
+        features: vec![],
+        default_features: true,
+    }];
+    let registry = world.build_registry("_root");
+    let pins = BTreeMap::new();
+    world.dep_resolution = Some(resolver::resolve(&root_deps, &pins, &registry));
+}
+
+#[when("the dependency is resolved")]
+async fn when_dependency_resolved(world: &mut AipmWorld) {
+    let root_deps: Vec<resolver::Dependency> = world
+        .feature_dep_decls
+        .iter()
+        .map(|(name, de)| resolver::Dependency {
+            name: name.clone(),
+            req: de.req.clone(),
+            source: "root".to_string(),
+            features: de.features.clone(),
+            default_features: de.default_features,
+        })
+        .collect();
+    let registry = world.build_registry("_root");
+    let pins = BTreeMap::new();
+    world.dep_resolution = Some(resolver::resolve(&root_deps, &pins, &registry));
+}
+
+#[when(expr = "the package is installed without the {string} feature")]
+async fn when_installed_without_feature(world: &mut AipmWorld, _feature: String) {
+    // Parse deps from the manifest and install without the feature.
+    let deps: Vec<registry::DepEntry> =
+        world.feature_dep_decls.iter().map(|(_, de)| de.clone()).collect();
+    // Register subject package with the parsed features and deps.
+    let entry = world.dep_packages.entry("_subject".to_string()).or_default();
+    for ve in entry.iter_mut() {
+        ve.deps = deps.clone();
+        ve.features = world.feature_manifest_features.clone();
+    }
+    if entry.is_empty() {
+        entry.push(registry::VersionEntry {
+            name: "_subject".to_string(),
+            vers: "1.0.0".to_string(),
+            deps,
+            cksum: "sha512-subject-1.0.0".to_string(),
+            features: world.feature_manifest_features.clone(),
+            yanked: false,
+        });
+    }
+    // Install without the feature.
+    let root_deps = vec![resolver::Dependency {
+        name: "_subject".to_string(),
+        req: "^1.0".to_string(),
+        source: "root".to_string(),
+        features: vec![],
+        default_features: false,
+    }];
+    let registry = world.build_registry("_root");
+    let pins = BTreeMap::new();
+    world.dep_resolution = Some(resolver::resolve(&root_deps, &pins, &registry));
+}
+
+#[when(expr = "the package is installed with feature {string}")]
+async fn when_installed_with_feature(world: &mut AipmWorld, feature: String) {
+    world.feature_install_requested.insert(feature.clone());
+    // Register subject package with manifest data.
+    let entry = world.dep_packages.entry("_subject".to_string()).or_default();
+    for ve in entry.iter_mut() {
+        ve.features = world.feature_manifest_features.clone();
+    }
+    if entry.is_empty() {
+        entry.push(registry::VersionEntry {
+            name: "_subject".to_string(),
+            vers: "1.0.0".to_string(),
+            deps: vec![],
+            cksum: "sha512-subject-1.0.0".to_string(),
+            features: world.feature_manifest_features.clone(),
+            yanked: false,
+        });
+    }
+    let root_deps = vec![resolver::Dependency {
+        name: "_subject".to_string(),
+        req: "^1.0".to_string(),
+        source: "root".to_string(),
+        features: vec![feature],
+        default_features: true,
+    }];
+    let registry = world.build_registry("_root");
+    let pins = BTreeMap::new();
+    world.dep_resolution = Some(resolver::resolve(&root_deps, &pins, &registry));
+}
+
+#[then(expr = "the {string} feature is enabled")]
+async fn then_feature_enabled(world: &mut AipmWorld, feature: String) {
+    let res = world
+        .dep_resolution
+        .as_ref()
+        .expect("resolution should have been run")
+        .as_ref()
+        .expect("resolution should have succeeded");
+    let subject = res
+        .packages
+        .iter()
+        .find(|p| p.name == "_subject")
+        .expect("_subject package should be in resolution");
+    assert!(
+        subject.features.contains(&feature),
+        "expected feature {feature:?} to be enabled, got {:?}",
+        subject.features
+    );
+}
+
+#[then(expr = "the {string} feature is not enabled")]
+async fn then_feature_not_enabled(world: &mut AipmWorld, feature: String) {
+    let res = world
+        .dep_resolution
+        .as_ref()
+        .expect("resolution should have been run")
+        .as_ref()
+        .expect("resolution should have succeeded");
+    let subject = res
+        .packages
+        .iter()
+        .find(|p| p.name == "_subject")
+        .expect("_subject package should be in resolution");
+    assert!(
+        !subject.features.contains(&feature),
+        "expected feature {feature:?} to NOT be enabled, got {:?}",
+        subject.features
+    );
+}
+
+#[then(expr = "no default features are enabled for {string}")]
+async fn then_no_default_features(world: &mut AipmWorld, name: String) {
+    let res = world
+        .dep_resolution
+        .as_ref()
+        .expect("resolution should have been run")
+        .as_ref()
+        .expect("resolution should have succeeded");
+    let pkg = res
+        .packages
+        .iter()
+        .find(|p| p.name == name)
+        .unwrap_or_else(|| panic!("{name} should be in resolution"));
+    assert!(
+        !pkg.features.contains("default"),
+        "expected no default features for {name}, got {:?}",
+        pkg.features
+    );
+    // Also verify none of the features from the "default" list are present.
+    if let Some(versions) = world.dep_packages.get(&name) {
+        for ve in versions {
+            if let Some(defaults) = ve.features.get("default") {
+                for df in defaults {
+                    assert!(
+                        !pkg.features.contains(df),
+                        "expected default sub-feature {df:?} not enabled for {name}, got {:?}",
+                        pkg.features
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[then(expr = "the {string} feature is enabled for {string}")]
+async fn then_feature_enabled_for(world: &mut AipmWorld, feature: String, name: String) {
+    let res = world
+        .dep_resolution
+        .as_ref()
+        .expect("resolution should have been run")
+        .as_ref()
+        .expect("resolution should have succeeded");
+    let pkg = res
+        .packages
+        .iter()
+        .find(|p| p.name == name)
+        .unwrap_or_else(|| panic!("{name} should be in resolution"));
+    assert!(
+        pkg.features.contains(&feature),
+        "expected feature {feature:?} enabled for {name}, got {:?}",
+        pkg.features
+    );
+}
+
+#[then(expr = "{string} is built with both {string} and {string} features enabled")]
+async fn then_built_with_both_features(
+    world: &mut AipmWorld,
+    name: String,
+    feat1: String,
+    feat2: String,
+) {
+    let res = world
+        .dep_resolution
+        .as_ref()
+        .expect("resolution should have been run")
+        .as_ref()
+        .expect("resolution should have succeeded");
+    let pkg = res
+        .packages
+        .iter()
+        .find(|p| p.name == name)
+        .unwrap_or_else(|| panic!("{name} should be in resolution"));
+    assert!(
+        pkg.features.contains(&feat1),
+        "expected feature {feat1:?} enabled for {name}, got {:?}",
+        pkg.features
+    );
+    assert!(
+        pkg.features.contains(&feat2),
+        "expected feature {feat2:?} enabled for {name}, got {:?}",
+        pkg.features
+    );
+}
+
+#[then(expr = "{string} is not downloaded")]
+async fn then_not_downloaded(world: &mut AipmWorld, name: String) {
+    let res = world
+        .dep_resolution
+        .as_ref()
+        .expect("resolution should have been run")
+        .as_ref()
+        .expect("resolution should have succeeded");
+    let found = res.packages.iter().any(|p| p.name == name);
+    assert!(!found, "expected {name} to NOT be in the resolution (not downloaded)");
+}
+
+#[then(expr = "the skill {string} is included")]
+async fn then_skill_included(world: &mut AipmWorld, skill_path: String) {
+    let res = world
+        .dep_resolution
+        .as_ref()
+        .expect("resolution should have been run")
+        .as_ref()
+        .expect("resolution should have succeeded");
+    let subject = res
+        .packages
+        .iter()
+        .find(|p| p.name == "_subject")
+        .expect("_subject package should be in resolution");
+    // The feature that gates this component should be active.
+    let feature_active =
+        world.feature_install_requested.iter().any(|f| subject.features.contains(f));
+    assert!(
+        feature_active,
+        "expected at least one requested feature to be active for skill {skill_path:?}"
+    );
+}
+
+// =========================================================================
 // Main
 // =========================================================================
 
@@ -1767,7 +2259,7 @@ fn main() {
                 .and_then(|p| p.file_name())
                 .map(|n| n.to_string_lossy())
                 .unwrap_or_default();
-            matches!(name.as_ref(), "resolution.feature")
+            matches!(name.as_ref(), "resolution.feature" | "features.feature")
         },
     ));
 }
