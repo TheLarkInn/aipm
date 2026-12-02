@@ -25,7 +25,7 @@ aipm lint --source .github
 | Flag | Description |
 |------|-------------|
 | `--source <SRC>` | Limit linting to a specific source type (`.claude`, `.github`, `.ai`) |
-| `--reporter <FMT>` | Output format: `human` (default), `json`, `ci-github`, `ci-azure` |
+| `--reporter <FMT>` | Output format: `human` (default), `json`, `ci-github`, `ci-azure`, `ai` |
 | `--color <MODE>` | Color output: `auto` (default), `always`, `never` |
 | `--max-depth <N>` | Maximum directory traversal depth |
 | `--no-summary` | Suppress the default scan summary line printed to stderr |
@@ -43,7 +43,7 @@ Scanned 3 directories in [.github, .claude]; matched 3 skills, 1 instruction
 ```
 
 The summary goes to stderr so it never contaminates machine-readable stdout reporters
-(`json`, `ci-github`, `ci-azure`). Suppress it with `--no-summary`, or it is
+(`json`, `ci-github`, `ci-azure`, `ai`). Suppress it with `--no-summary`, or it is
 auto-suppressed when `--log-format=json` is set.
 
 ### Color auto-detection
@@ -179,6 +179,48 @@ Example output for a single warning with both `help_text` and `help_url`:
 > **Note:** All property values and the message body are escaped per the Azure DevOps
 > log-command grammar (`%AZP25` for `%`, `%0D` for `\r`, `%0A` for `\n`, `%3B` for `;`,
 > `%5D` for `]`) to prevent command injection.
+
+
+### `ai`
+
+Concise, structured output optimised for consumption by AI/LLM agents. Each
+diagnostic is a single plain-text line (no ANSI codes) so context windows are not
+wasted on escape sequences:
+
+```bash
+aipm lint --reporter ai
+```
+
+```
+warning skill/missing-description at .ai/my-plugin/skills/deploy/SKILL.md:1:1 — add a "description" field to the YAML frontmatter — SKILL.md missing recommended field: description
+summary: 0 error(s), 1 warning(s)
+```
+
+A clean run prints:
+
+```
+no issues found
+```
+
+#### Auto-detection
+
+When the default `human` reporter is active (i.e. `--reporter` is not set explicitly),
+`aipm lint` checks for well-known AI-runtime environment variables. If any of the
+following is set to a non-empty value, the `ai` reporter is selected automatically:
+
+| Variable | Runtime |
+|----------|---------|
+| `CLAUDECODE` | Claude Code |
+| `COPILOT_CLI` | GitHub Copilot CLI |
+| `OPENCODE` | OpenCode |
+| `IS_AI` | Generic AI session marker |
+
+To override auto-detection, pass `--reporter` explicitly:
+
+```bash
+# Force human output even inside an AI runtime
+aipm lint --reporter human
+```
 
 ## CI Integration
 
