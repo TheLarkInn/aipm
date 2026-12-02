@@ -267,6 +267,23 @@ generated_by = "future-aipm"
     }
 
     #[test]
+    fn validate_matches_manifest_orphan_lockfile_package_is_drift() {
+        let mut lf = sample_lockfile();
+        lf.packages.push(Package {
+            name: "orphan".to_string(),
+            version: "1.0.0".to_string(),
+            source: "git+https://github.com/org/aipm-registry.git".to_string(),
+            checksum: "sha512-orphan".to_string(),
+            dependencies: vec![],
+        });
+        let deps: std::collections::BTreeSet<String> =
+            ["code-review"].iter().map(|s| (*s).to_string()).collect();
+
+        let result = validate_matches_manifest(&lf, &deps);
+        assert!(matches!(result, Err(Error::Drift { ref reason }) if reason.contains("orphan")));
+    }
+
+    #[test]
     fn validate_matches_manifest_multiple_missing() {
         let lf = Lockfile::new("aipm 0.10.0".to_string());
         let deps: std::collections::BTreeSet<String> =
