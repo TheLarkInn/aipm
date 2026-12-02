@@ -442,6 +442,14 @@ mod tests {
     }
 
     #[test]
+    fn is_relative_script_windows_drive_path_is_not_relative() {
+        // On Linux `Path::is_absolute` rejects `C:\...`, so only the drive-prefix
+        // check makes the `||` chain short-circuit to the early `return false`.
+        assert!(!is_relative_script("C:\\tools\\check.sh", Path::new(".")));
+        assert!(!is_relative_script("D:/scripts/run.sh", Path::new(".")));
+    }
+
+    #[test]
     fn is_relative_script_unrecognized_extension_returns_false() {
         // A bare filename with an extension that is not .sh/.py/.js should return false —
         // exercises the Some(ext) branch of extension().is_some_and(…) where the closure
