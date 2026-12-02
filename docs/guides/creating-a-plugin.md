@@ -143,5 +143,6 @@ aipm pack init [OPTIONS] [DIR]
 | `-y, --yes` | Skip interactive prompts, use defaults |
 | `--name <NAME>` | Package name (overrides auto-detected name; defaults to directory name) |
 | `--type <TYPE>` | Plugin type: `skill`, `agent`, `mcp`, `hook`, `lsp`, `composite` |
+| `--marketplace` | Scan a local marketplace directory and initialize each plugin subdirectory lacking an `aipm.toml` |
 
 See also: [`aipm pack init`](../../README.md#aipm-pack-init), [Manifest format](../../README.md#manifest-format-aipmtoml), [`docs/guides/local-development.md`](./local-development.md).
