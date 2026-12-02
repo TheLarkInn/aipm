@@ -160,15 +160,9 @@ mod tests {
         let target = tmp.path().join("links").join("ghost-pkg");
         let result = assemble(&store, &file_hashes, &target);
         assert!(
-            matches!(&result, Err(Error::Io { .. })),
+            matches!(&result, Err(Error::Io { path, .. }) if path.ends_with("ghost.txt")),
             "assemble should fail with Io error for ghost.txt, got: {result:?}",
         );
-        if let Err(Error::Io { path, .. }) = &result {
-            assert!(
-                path.ends_with("ghost.txt"),
-                "expected path ending in ghost.txt, got: {path:?}",
-            );
-        }
     }
 
     #[test]
