@@ -2414,4 +2414,28 @@ mod tests {
         assert!(res.packages.iter().any(|p| p.name == "opt-a"));
         assert!(res.packages.iter().any(|p| p.name == "opt-b"));
     }
+
+    #[test]
+    fn detect_cycle_bfs_revisits_node_in_diamond_subgraph() {
+        // Covers the "never true" branch in detect_cycle's BFS: when a node is
+        // reached via two different paths in a diamond, `visited.insert()` returns
+        // false on the second visit.
+        //
+        // Graph: a->{b,c}, b->d, c->d, d->{f,g}, f->h, g->h
+        //
+        // When b is resolved last (LIFO), adding b->d triggers detect_cycle("d").
+        // The BFS from d traverses f->h and g->h, encountering h twice.
+        let mut reg = MockRegistry::new();
+        reg.add_package("a", vec![("1.0.0", vec![dep("b", "^1.0"), dep("c", "^1.0")])]);
+        reg.add_package("b", vec![("1.0.0", vec![dep("d", "^1.0")])]);
+        reg.add_package("c", vec![("1.0.0", vec![dep("d", "^1.0")])]);
+        reg.add_package("d", vec![("1.0.0", vec![dep("f", "^1.0"), dep("g", "^1.0")])]);
+        reg.add_package("f", vec![("1.0.0", vec![dep("h", "^1.0")])]);
+        reg.add_package("g", vec![("1.0.0", vec![dep("h", "^1.0")])]);
+        reg.add_package("h", vec![("1.0.0", vec![])]);
+
+        let deps = vec![root_dep("a", "^1.0")];
+        let result = resolve(&deps, &BTreeMap::new(), &reg);
+        assert!(result.is_ok(), "diamond subgraph should not be a cycle: {result:?}");
+    }
 }
