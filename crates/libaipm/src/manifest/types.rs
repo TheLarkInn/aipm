@@ -40,6 +40,9 @@ pub struct Manifest {
 
     /// Named catalogs (root-level only).
     pub catalogs: Option<BTreeMap<String, BTreeMap<String, String>>>,
+
+    /// Runtime-specific adapter declarations.
+    pub adapters: Option<BTreeMap<String, AdapterEntry>>,
 }
 
 /// `[package]` section — core package metadata.
@@ -449,4 +452,11 @@ mod branch_coverage_tests {
             engine_set_serde::deserialize(de.into_deserializer());
         assert!(result.is_err(), "all-unknown engine list should fail");
     }
+}
+
+/// An adapter entry declaring a runtime-specific integration point.
+#[derive(Debug, Clone, Deserialize)]
+pub struct AdapterEntry {
+    /// Relative path to the adapter entry-point file.
+    pub entry: String,
 }

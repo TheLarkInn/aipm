@@ -151,6 +151,10 @@ pub fn validate(manifest: &Manifest, base_dir: Option<&Path>) -> Result<(), Erro
         }
     }
 
+    // Validate [adapters]
+    if let Some(adapters) = &manifest.adapters {
+        errors.extend(check_adapters(adapters, base_dir));
+    }
     if errors.is_empty() {
         Ok(())
     } else if errors.len() == 1 {
@@ -415,4 +419,24 @@ some-dep = {}
             );
         }
     }
+}
+
+/// Validate adapter entries: each declared adapter must have a non-empty entry path,
+/// and when a `base_dir` is provided the entry file must exist on disk.
+pub fn check_adapters(
+    adapters: &std::collections::BTreeMap<String, super::types::AdapterEntry>,
+    base_dir: Option<&Path>,
+) -> Vec<Error> {
+    let mut errors = Vec::new();
+    for (runtime, adapter) in adapters {
+        if adapter.entry.is_empty() {
+            errors.push(Error::MissingField { field: format!("adapters.{runtime}.entry") });
+        } else if let Some(dir) = base_dir {
+            let full = dir.join(&adapter.entry);
+            if !full.exists() {
+                errors.push(Error::ComponentNotFound { path: adapter.entry.clone().into() });
+            }
+        }
+    }
+    errors
 }
