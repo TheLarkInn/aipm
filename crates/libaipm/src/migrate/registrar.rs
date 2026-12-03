@@ -22,9 +22,8 @@ pub fn register_plugins(
     let marketplace_path = ai_dir.join(metadata_dir).join("marketplace.json");
 
     if !fs.exists(&marketplace_path) {
-        if let Some(parent) = marketplace_path.parent() {
-            fs.create_dir_all(parent)?;
-        }
+        let parent = ai_dir.join(metadata_dir);
+        fs.create_dir_all(&parent)?;
         let fresh = crate::generate::marketplace::create("local-marketplace", &[]);
         fs.write_file(&marketplace_path, fresh.as_bytes())?;
     }
@@ -423,5 +422,14 @@ mod tests {
             fs.files.lock().unwrap().get(&path).is_none(),
             "files map must not be updated for non-UTF-8 content"
         );
+    }
+
+    #[test]
+    fn exists_returns_true_via_exists_set() {
+        let mut fs = MockFs::new();
+        fs.exists.insert(marketplace_path());
+
+        // exists() short-circuits on the HashSet lookup (left side of ||).
+        assert!(crate::fs::Fs::exists(&fs, &marketplace_path()));
     }
 }
