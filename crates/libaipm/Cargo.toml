@@ -97,3 +97,7 @@ harness = false
 [[test]]
 name = "bdd_host_versioning"
 harness = false
+
+[[test]]
+name = "bdd_quality"
+harness = false

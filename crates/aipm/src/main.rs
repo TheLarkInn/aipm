@@ -191,6 +191,10 @@ enum Commands {
         /// Suppress the default scan summary (one stderr line describing what was matched).
         #[arg(long = "no-summary")]
         no_summary: bool,
+
+        /// Auto-fix correctable lint issues.
+        #[arg(long)]
+        fix: bool,
     },
 
     /// Migrate AI tool configurations into marketplace plugins.
@@ -234,6 +238,13 @@ enum Commands {
     },
 
     /// Author commands for plugin packages.
+
+    /// Validate and publish a plugin package.
+    Publish {
+        /// Project directory.
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+    },
     Pack {
         #[command(subcommand)]
         subcommand: PackSubcommand,
@@ -782,6 +793,11 @@ fn load_installed_registry(path: &Path) -> std::io::Result<libaipm::installed::R
     libaipm::fs::read_or_default(&libaipm::fs::Real, path)
 }
 
+struct LintFlags {
+    no_summary: bool,
+    fix: bool,
+}
+
 fn cmd_lint(
     dir: PathBuf,
     source: Option<String>,
@@ -789,7 +805,7 @@ fn cmd_lint(
     color: &str,
     format: Option<&str>,
     max_depth: Option<usize>,
-    no_summary: bool,
+    flags: &LintFlags,
 ) -> Result<(), error::CliError> {
     let dir = resolve_dir(dir)?;
 
@@ -841,6 +857,18 @@ fn cmd_lint(
         _ => libaipm::lint::reporter::ColorChoice::Auto,
     };
 
+    if flags.fix {
+        let fix_result = libaipm::lint::fix::fix(&dir, &libaipm::fs::Real)?;
+        let mut stderr = std::io::stderr();
+        for fixed in &fix_result.fixed {
+            let _ = writeln!(stderr, "fixed: {}", fixed.path.display());
+        }
+        if fix_result.fixed.is_empty() {
+            let _ = writeln!(stderr, "nothing to fix");
+        }
+        return Ok(());
+    }
+
     // Load lint config from aipm.toml [workspace.lints] if it exists
     let config = load_lint_config(&dir);
 
@@ -848,7 +876,7 @@ fn cmd_lint(
 
     let outcome = libaipm::lint::lint(&opts, &libaipm::fs::Real)?;
 
-    if !no_summary {
+    if !flags.no_summary {
         let mut stderr = std::io::stderr();
         let _ = scan_summary::write_summary(
             &mut stderr,
@@ -1063,6 +1091,34 @@ fn ensure_marketplace(dir: &Path, manifest: bool) -> Result<(), error::CliError>
     Ok(())
 }
 
+fn cmd_publish(dir: PathBuf) -> Result<(), error::CliError> {
+    let dir = resolve_dir(dir)?;
+    let config = load_lint_config(&dir);
+    let opts = libaipm::lint::Options { dir: dir.clone(), source: None, config, max_depth: None };
+    let outcome = libaipm::lint::lint(&opts, &libaipm::fs::Real)?;
+    if outcome.error_count > 0 || outcome.warning_count > 0 {
+        let mut stdout = std::io::stdout();
+        let human = libaipm::lint::reporter::Human {
+            fs: &libaipm::fs::Real,
+            color: libaipm::lint::reporter::ColorChoice::Auto,
+            base_dir: &dir,
+        };
+        human.report(&outcome, &mut stdout)?;
+        return Err(format!(
+            "package has quality issues: {} lint error(s). Hint: run `aipm lint --fix`",
+            outcome.error_count + outcome.warning_count
+        )
+        .into());
+    }
+    let result = libaipm::publish::publish(&dir, &libaipm::fs::Real)?;
+    let mut stdout = std::io::stdout();
+    let _ = writeln!(stdout, "quality score: {}/100", result.score.total);
+    for criterion in &result.score.criteria {
+        let status = if criterion.points > 0 { "✓" } else { "✗" };
+        let _ = writeln!(stdout, "  {status} {} ({} pts)", criterion.label, criterion.points);
+    }
+    Ok(())
+}
 fn cmd_migrate(
     dry_run: bool,
     destructive: bool,
@@ -1346,18 +1402,8 @@ fn cmd_pack_init(
 // Entry point
 // =========================================================================
 
-fn run() -> Result<(), error::CliError> {
-    let cli = Cli::parse();
-
-    // Initialize logging from CLI flags
-    let verbosity = cli.verbose.tracing_level_filter();
-    let log_fmt = match cli.log_format.as_str() {
-        "json" => libaipm::logging::LogFormat::Json,
-        _ => libaipm::logging::LogFormat::Text,
-    };
-    libaipm::logging::init(verbosity, log_fmt)?;
-
-    match cli.command {
+fn dispatch(command: Option<Commands>, log_json: bool) -> Result<(), error::CliError> {
+    match command {
         Some(Commands::Init {
             yes,
             workspace,
@@ -1381,9 +1427,8 @@ fn run() -> Result<(), error::CliError> {
             dir,
         }) => {
             if registry.is_some() {
-                let mut stderr = std::io::stderr();
                 let _ = writeln!(
-                    stderr,
+                    std::io::stderr(),
                     "warning: --registry is not yet supported and will be ignored"
                 );
             }
@@ -1411,9 +1456,18 @@ fn run() -> Result<(), error::CliError> {
                 cmd_list(linked, dir)
             }
         },
-        Some(Commands::Lint { dir, source, reporter, color, format, max_depth, no_summary }) => {
-            let suppress = no_summary || cli.log_format == "json";
-            cmd_lint(dir, source, &reporter, &color, format.as_deref(), max_depth, suppress)
+        Some(Commands::Lint {
+            dir,
+            source,
+            reporter,
+            color,
+            format,
+            max_depth,
+            no_summary,
+            fix,
+        }) => {
+            let fl = LintFlags { no_summary: no_summary || log_json, fix };
+            cmd_lint(dir, source, &reporter, &color, format.as_deref(), max_depth, &fl)
         },
         Some(Commands::Migrate {
             dry_run,
@@ -1424,7 +1478,7 @@ fn run() -> Result<(), error::CliError> {
             dir,
             no_summary,
         }) => {
-            let suppress = no_summary || cli.log_format == "json";
+            let suppress = no_summary || log_json;
             cmd_migrate(dry_run, destructive, source.as_deref(), max_depth, manifest, dir, suppress)
         },
         Some(Commands::Make { subcommand }) => match subcommand {
@@ -1432,6 +1486,7 @@ fn run() -> Result<(), error::CliError> {
                 cmd_make_plugin(name.as_deref(), engine.as_deref(), &features, yes, dir)
             },
         },
+        Some(Commands::Publish { dir }) => cmd_publish(dir),
         Some(Commands::Pack { subcommand }) => match subcommand {
             PackSubcommand::Init { yes, name, r#type, marketplace, dir } => {
                 cmd_pack_init(yes, name.as_deref(), r#type.as_deref(), marketplace, dir)
@@ -1445,6 +1500,21 @@ fn run() -> Result<(), error::CliError> {
             Ok(())
         },
     }
+}
+
+fn run() -> Result<(), error::CliError> {
+    let cli = Cli::parse();
+
+    // Initialize logging from CLI flags
+    let verbosity = cli.verbose.tracing_level_filter();
+    let log_fmt = match cli.log_format.as_str() {
+        "json" => libaipm::logging::LogFormat::Json,
+        _ => libaipm::logging::LogFormat::Text,
+    };
+    libaipm::logging::init(verbosity, log_fmt)?;
+
+    let log_json = cli.log_format == "json";
+    dispatch(cli.command, log_json)
 }
 
 fn main() -> std::process::ExitCode {
@@ -1517,8 +1587,15 @@ mod tests {
     #[test]
     fn cmd_lint_unknown_reporter_returns_err() {
         let tmp = tempfile::tempdir().unwrap();
-        let result =
-            cmd_lint(tmp.path().to_path_buf(), None, "not-a-reporter", "auto", None, None, false);
+        let result = cmd_lint(
+            tmp.path().to_path_buf(),
+            None,
+            "not-a-reporter",
+            "auto",
+            None,
+            None,
+            &LintFlags { no_summary: false, fix: false },
+        );
         let err = result.unwrap_err().to_string();
         assert!(err.contains("unknown reporter"), "unexpected error: {err}");
     }
@@ -1537,7 +1614,7 @@ mod tests {
             "auto",
             None,
             None,
-            false,
+            &LintFlags { no_summary: false, fix: false },
         );
         assert!(result.is_err(), "cmd_lint with unsupported source should fail");
         let msg = result.unwrap_err().to_string();
@@ -1921,8 +1998,15 @@ mod tests {
     #[test]
     fn cmd_lint_ci_github_reporter_succeeds_on_clean_dir() {
         let tmp = tempfile::tempdir().unwrap();
-        let result =
-            cmd_lint(tmp.path().to_path_buf(), None, "ci-github", "auto", None, None, false);
+        let result = cmd_lint(
+            tmp.path().to_path_buf(),
+            None,
+            "ci-github",
+            "auto",
+            None,
+            None,
+            &LintFlags { no_summary: false, fix: false },
+        );
         assert!(result.is_ok(), "ci-github reporter should succeed on clean dir: {result:?}");
     }
 
@@ -1932,8 +2016,15 @@ mod tests {
     #[test]
     fn cmd_lint_ci_azure_reporter_succeeds_on_clean_dir() {
         let tmp = tempfile::tempdir().unwrap();
-        let result =
-            cmd_lint(tmp.path().to_path_buf(), None, "ci-azure", "auto", None, None, false);
+        let result = cmd_lint(
+            tmp.path().to_path_buf(),
+            None,
+            "ci-azure",
+            "auto",
+            None,
+            None,
+            &LintFlags { no_summary: false, fix: false },
+        );
         assert!(result.is_ok(), "ci-azure reporter should succeed on clean dir: {result:?}");
     }
 
@@ -1941,7 +2032,15 @@ mod tests {
     #[test]
     fn cmd_lint_ai_reporter_succeeds_on_clean_dir() {
         let tmp = tempfile::tempdir().unwrap();
-        let result = cmd_lint(tmp.path().to_path_buf(), None, "ai", "auto", None, None, false);
+        let result = cmd_lint(
+            tmp.path().to_path_buf(),
+            None,
+            "ai",
+            "auto",
+            None,
+            None,
+            &LintFlags { no_summary: false, fix: false },
+        );
         assert!(result.is_ok(), "ai reporter should succeed on clean dir: {result:?}");
     }
 
@@ -1962,7 +2061,15 @@ mod tests {
         )
         .unwrap();
 
-        let result = cmd_lint(tmp.path().to_path_buf(), None, "human", "never", None, None, false);
+        let result = cmd_lint(
+            tmp.path().to_path_buf(),
+            None,
+            "human",
+            "never",
+            None,
+            None,
+            &LintFlags { no_summary: false, fix: false },
+        );
         assert!(result.is_err(), "cmd_lint must return Err when lint errors are found");
         let msg = result.unwrap_err().to_string();
         assert!(msg.contains("lint found"), "error message must mention lint errors: {msg}");
@@ -1999,7 +2106,15 @@ mod tests {
     #[test]
     fn cmd_lint_text_reporter_maps_to_human() {
         let tmp = tempfile::tempdir().unwrap();
-        let result = cmd_lint(tmp.path().to_path_buf(), None, "text", "auto", None, None, false);
+        let result = cmd_lint(
+            tmp.path().to_path_buf(),
+            None,
+            "text",
+            "auto",
+            None,
+            None,
+            &LintFlags { no_summary: false, fix: false },
+        );
         assert!(
             result.is_ok(),
             "\"text\" reporter (mapped to human) should succeed on a clean dir: {result:?}"
@@ -2011,7 +2126,15 @@ mod tests {
     #[test]
     fn cmd_lint_color_always_selects_color_choice() {
         let tmp = tempfile::tempdir().unwrap();
-        let result = cmd_lint(tmp.path().to_path_buf(), None, "human", "always", None, None, false);
+        let result = cmd_lint(
+            tmp.path().to_path_buf(),
+            None,
+            "human",
+            "always",
+            None,
+            None,
+            &LintFlags { no_summary: false, fix: false },
+        );
         assert!(result.is_ok(), "color=always should succeed on a clean dir: {result:?}");
     }
 

@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use libaipm_engine_spec::{is_valid_event, Engine};
+use libaipm_engine_spec::{is_valid_event, Engine, HOOK_EVENTS_BY_ENGINE};
 
 use crate::fs::Fs;
 use crate::lint::diagnostic::{Diagnostic, Severity};
@@ -13,6 +13,20 @@ use crate::lint::rule::Rule;
 use crate::lint::Error;
 
 use super::locate_json_key;
+
+/// Collect all canonical event names across all engines (deduplicated, sorted).
+fn collect_valid_event_names() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = Vec::new();
+    for &(_, events) in HOOK_EVENTS_BY_ENGINE {
+        for he in events {
+            if !names.contains(&he.name) {
+                names.push(he.name);
+            }
+        }
+    }
+    names.sort_unstable();
+    names
+}
 
 /// Checks that hook event names are valid.
 pub struct UnknownEvent;
@@ -79,6 +93,7 @@ impl Rule for UnknownEvent {
             if !valid_for_any {
                 let (line, col, end_col) = locate_json_key(&content, key)
                     .map_or((None, None, None), |(l, c, e)| (Some(l), Some(c), Some(e)));
+                let valid_names = collect_valid_event_names();
                 diagnostics.push(Diagnostic {
                     rule_id: self.id().to_string(),
                     severity: self.default_severity(),
@@ -89,7 +104,7 @@ impl Rule for UnknownEvent {
                     end_line: line,
                     end_col,
                     source_type: source_type.clone(),
-                    help_text: None,
+                    help_text: Some(format!("valid events: {}", valid_names.join(", "))),
                     help_url: None,
                 });
             }
@@ -138,6 +153,23 @@ mod tests {
     }
 
     #[test]
+    fn check_file_unknown_event_lists_valid_events() {
+        let mut fs = MockFs::new();
+        let path = std::path::PathBuf::from(".ai/p/hooks/hooks.json");
+        fs.exists.insert(path.clone());
+        fs.files.insert(path.clone(), r#"{"InvalidEvent": []}"#.to_string());
+
+        let diags = UnknownEvent.check_file(&path, &fs).ok().unwrap_or_default();
+        assert_eq!(diags.len(), 1);
+        let help = diags[0].help_text.as_deref().unwrap_or("");
+        assert!(help.contains("valid events:"), "help_text should list valid events");
+        assert!(
+            help.contains("PreToolUse") || help.contains("preToolUse"),
+            "help_text should contain at least one known event name"
+        );
+    }
+
+    #[test]
     fn check_file_malformed_json_error() {
         let mut fs = MockFs::new();
         let path = std::path::PathBuf::from(".ai/p/hooks/hooks.json");
@@ -165,12 +197,6 @@ mod tests {
 
     #[test]
     fn check_file_structural_keys_are_skipped() {
-        // "version", "disableAllHooks", and "hooks" are structural keys that
-        // check_file() must skip rather than flagging as unknown events.
-        //
-        // Using "hooks": [] (array, not object) so that get("hooks").as_object()
-        // returns None, causing the parser to fall back to parsed.as_object()
-        // and iterate over all top-level keys including the structural ones.
         let mut fs = MockFs::new();
         let path = std::path::PathBuf::from(".ai/p/hooks/hooks.json");
         fs.exists.insert(path.clone());
@@ -185,5 +211,19 @@ mod tests {
             result.ok().unwrap_or_default().is_empty(),
             "structural keys must not be flagged as unknown events"
         );
+    }
+
+    #[test]
+    fn collect_valid_event_names_non_empty() {
+        let names = collect_valid_event_names();
+        assert!(!names.is_empty(), "should have at least one valid event name");
+    }
+
+    #[test]
+    fn collect_valid_event_names_sorted() {
+        let names = collect_valid_event_names();
+        let mut sorted = names.clone();
+        sorted.sort_unstable();
+        assert_eq!(names, sorted, "valid event names should be sorted");
     }
 }

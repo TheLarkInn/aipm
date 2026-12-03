@@ -8,6 +8,7 @@
 pub mod config;
 pub mod diagnostic;
 pub mod error;
+pub mod fix;
 pub(crate) mod path_guard;
 pub mod reporter;
 pub mod rule;
@@ -78,8 +79,12 @@ fn apply_rule_diagnostics(
             continue;
         }
         d.severity = effective_severity;
-        d.help_text = rule.help_text().map(String::from);
-        d.help_url = rule.help_url().map(String::from);
+        if d.help_text.is_none() {
+            d.help_text = rule.help_text().map(String::from);
+        }
+        if d.help_url.is_none() {
+            d.help_url = rule.help_url().map(String::from);
+        }
         diagnostics.push(d);
     }
 }
