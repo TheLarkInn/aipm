@@ -2133,4 +2133,47 @@ mod tests {
         assert!(common.features.contains("feat-a"), "expected feat-a, got {:?}", common.features);
         assert!(common.features.contains("feat-b"), "expected feat-b, got {:?}", common.features);
     }
+
+    #[test]
+    fn merge_features_in_main_loop_activates_optional_dep() {
+        // The second root dep hits find_unified and its feature unlocks an optional dep.
+        let mut plugin_features = BTreeMap::new();
+        plugin_features.insert("extra".to_string(), vec!["dep:heavy".to_string()]);
+        let mut packages = BTreeMap::new();
+        packages.insert(
+            "plugin".to_string(),
+            vec![VersionEntry {
+                name: "plugin".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "heavy".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec![],
+                    optional: true,
+                    default_features: true,
+                }],
+                cksum: "sha512-plugin".to_string(),
+                features: plugin_features,
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "heavy".to_string(),
+            vec![VersionEntry {
+                name: "heavy".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![],
+                cksum: "sha512-heavy".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        let registry = MockRegistry { packages };
+        let root_deps = vec![
+            root_dep("plugin", "^1.0"),
+            root_dep_with_features("plugin", "^1.0", vec!["extra"]),
+        ];
+        let res = resolve(&root_deps, &BTreeMap::new(), &registry).expect("should resolve");
+        assert!(res.packages.iter().any(|p| p.name == "heavy"), "heavy should be activated");
+    }
 }
