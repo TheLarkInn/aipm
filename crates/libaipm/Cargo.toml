@@ -85,3 +85,7 @@ harness = false
 [[test]]
 name = "bdd_environment"
 harness = false
+
+[[test]]
+name = "bdd_reuse"
+harness = false
