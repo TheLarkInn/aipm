@@ -23,6 +23,10 @@ pub enum CliError {
     #[error(transparent)]
     Lint(#[from] libaipm::lint::Error),
 
+    /// Publish errors.
+    #[error(transparent)]
+    Publish(#[from] libaipm::publish::Error),
+
     /// Migration errors.
     #[error(transparent)]
     Migrate(#[from] libaipm::migrate::Error),

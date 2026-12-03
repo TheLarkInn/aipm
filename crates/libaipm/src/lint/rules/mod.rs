@@ -25,6 +25,7 @@ pub mod skill_missing_name;
 pub mod skill_name_invalid;
 pub mod skill_name_too_long;
 pub mod skill_oversized;
+pub mod skill_oversized_tokens;
 #[cfg(test)]
 pub(crate) mod test_helpers;
 pub mod valid_tool_name;
@@ -128,6 +129,7 @@ pub(crate) fn quality_rules_for_kind(kind: &FeatureKind, config: &Config) -> Vec
             Box::new(skill_missing_name::MissingName),
             Box::new(skill_missing_desc::MissingDescription),
             Box::new(skill_oversized::Oversized),
+            Box::new(skill_oversized_tokens::OversizedTokens),
             Box::new(skill_name_too_long::NameTooLong),
             Box::new(skill_name_invalid::NameInvalidChars),
             Box::new(skill_desc_too_long::DescriptionTooLong),
@@ -189,6 +191,7 @@ pub fn catalog() -> Vec<Box<dyn Rule>> {
         Box::new(skill_missing_name::MissingName),
         Box::new(skill_missing_desc::MissingDescription),
         Box::new(skill_oversized::Oversized),
+        Box::new(skill_oversized_tokens::OversizedTokens),
         Box::new(skill_name_too_long::NameTooLong),
         Box::new(skill_name_invalid::NameInvalidChars),
         Box::new(skill_desc_too_long::DescriptionTooLong),
