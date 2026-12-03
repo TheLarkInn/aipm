@@ -81,3 +81,7 @@ harness = false
 [[test]]
 name = "bdd_orchestration"
 harness = false
+
+[[test]]
+name = "bdd_environment"
+harness = false
