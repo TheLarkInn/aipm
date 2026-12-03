@@ -2133,4 +2133,282 @@ mod tests {
         assert!(common.features.contains("feat-a"), "expected feat-a, got {:?}", common.features);
         assert!(common.features.contains("feat-b"), "expected feat-b, got {:?}", common.features);
     }
+
+    #[test]
+    fn merge_features_queues_optional_dep_on_new_feature() {
+        // When a package is already activated without a feature, and a later
+        // dependency requests that feature, merge_features should activate
+        // optional deps gated behind the feature.
+        //
+        // Order matters: "lib" (no features) must resolve before "requester"
+        // so that merge_features runs with genuinely new features.
+        // Vec::pop takes the last element, so "lib" at the end is processed first.
+        let mut lib_features = BTreeMap::new();
+        lib_features.insert("turbo".to_string(), vec!["dep:accelerator".to_string()]);
+
+        let mut packages = BTreeMap::new();
+        packages.insert(
+            "requester".to_string(),
+            vec![VersionEntry {
+                name: "requester".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "lib".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec!["turbo".to_string()],
+                    optional: false,
+                    default_features: true,
+                }],
+                cksum: "sha512-requester".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "lib".to_string(),
+            vec![VersionEntry {
+                name: "lib".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "accelerator".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec![],
+                    optional: true,
+                    default_features: true,
+                }],
+                cksum: "sha512-lib".to_string(),
+                features: lib_features,
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "accelerator".to_string(),
+            vec![VersionEntry {
+                name: "accelerator".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![],
+                cksum: "sha512-accel".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        let registry = MockRegistry { packages };
+        // "lib" at end → popped first → activated without features.
+        // "requester" popped second → its transitive dep on lib triggers merge_features.
+        let root_deps = vec![root_dep("requester", "^1.0"), root_dep("lib", "^1.0")];
+        let res =
+            resolve(&root_deps, &BTreeMap::new(), &registry).expect("resolution should succeed");
+        let lib_pkg =
+            res.packages.iter().find(|p| p.name == "lib").expect("lib should be in resolution");
+        assert!(
+            lib_pkg.features.contains("turbo"),
+            "expected turbo feature on lib, got {:?}",
+            lib_pkg.features
+        );
+        // "accelerator" should have been queued by merge_features
+        let accel = res.packages.iter().find(|p| p.name == "accelerator");
+        assert!(accel.is_some(), "accelerator should be in resolution after feature-merge");
+    }
+
+    #[test]
+    fn merge_features_skips_already_activated_optional_dep() {
+        // When merge_features adds a feature that activates an optional dep
+        // already present in pkg.dependencies, it should skip it (continue).
+        //
+        // Setup: "wrapper" depends on "lib" with feature "base" (activates dep:opt).
+        // "requester" depends on "lib" with feature "extra" (also activates dep:opt).
+        // After wrapper activates lib with "base", opt is already a dependency.
+        // When requester merges "extra", collect_feature_deps returns "opt" again,
+        // but pkg.dependencies already contains it → continue.
+        let mut lib_features = BTreeMap::new();
+        lib_features.insert("base".to_string(), vec!["dep:opt".to_string()]);
+        lib_features.insert("extra".to_string(), vec!["dep:opt".to_string()]);
+
+        let mut packages = BTreeMap::new();
+        packages.insert(
+            "wrapper".to_string(),
+            vec![VersionEntry {
+                name: "wrapper".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "lib".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec!["base".to_string()],
+                    optional: false,
+                    default_features: true,
+                }],
+                cksum: "sha512-wrapper".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "requester".to_string(),
+            vec![VersionEntry {
+                name: "requester".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "lib".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec!["extra".to_string()],
+                    optional: false,
+                    default_features: true,
+                }],
+                cksum: "sha512-requester".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "lib".to_string(),
+            vec![VersionEntry {
+                name: "lib".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "opt".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec![],
+                    optional: true,
+                    default_features: true,
+                }],
+                cksum: "sha512-lib".to_string(),
+                features: lib_features,
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "opt".to_string(),
+            vec![VersionEntry {
+                name: "opt".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![],
+                cksum: "sha512-opt".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        let registry = MockRegistry { packages };
+        // wrapper at end → popped first → activates lib with "base" (opt included).
+        // requester popped second → its dep on lib triggers merge with "extra".
+        // merge_features finds "opt" in activated_optional but it is already in
+        // pkg.dependencies → continue.
+        let root_deps = vec![root_dep("requester", "^1.0"), root_dep("wrapper", "^1.0")];
+        let res =
+            resolve(&root_deps, &BTreeMap::new(), &registry).expect("resolution should succeed");
+        let lib_pkg =
+            res.packages.iter().find(|p| p.name == "lib").expect("lib should be in resolution");
+        assert!(lib_pkg.features.contains("base"), "expected base feature");
+        assert!(lib_pkg.features.contains("extra"), "expected extra feature");
+        // opt should appear exactly once
+        let opt_count = res.packages.iter().filter(|p| p.name == "opt").count();
+        assert_eq!(opt_count, 1, "opt should appear exactly once");
+    }
+
+    #[test]
+    fn merge_features_queues_second_optional_dep_not_first() {
+        // "lib" has two features: "a-feat" activates dep:opt-a, "b-feat" activates dep:opt-b.
+        // "lib" is first activated with "a-feat" (opt-a in dependencies).
+        // Then merge adds "b-feat": opt-a is already in deps (continue), opt-b is new (queued).
+        let mut lib_features = BTreeMap::new();
+        lib_features.insert("a-feat".to_string(), vec!["dep:opt-a".to_string()]);
+        lib_features.insert("b-feat".to_string(), vec!["dep:opt-b".to_string()]);
+
+        let mut packages = BTreeMap::new();
+        packages.insert(
+            "first-user".to_string(),
+            vec![VersionEntry {
+                name: "first-user".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "lib".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec!["a-feat".to_string()],
+                    optional: false,
+                    default_features: true,
+                }],
+                cksum: "sha512-first".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "second-user".to_string(),
+            vec![VersionEntry {
+                name: "second-user".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "lib".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec!["b-feat".to_string()],
+                    optional: false,
+                    default_features: true,
+                }],
+                cksum: "sha512-second".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "lib".to_string(),
+            vec![VersionEntry {
+                name: "lib".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![
+                    DepEntry {
+                        name: "opt-a".to_string(),
+                        req: "^1.0".to_string(),
+                        features: vec![],
+                        optional: true,
+                        default_features: true,
+                    },
+                    DepEntry {
+                        name: "opt-b".to_string(),
+                        req: "^1.0".to_string(),
+                        features: vec![],
+                        optional: true,
+                        default_features: true,
+                    },
+                ],
+                cksum: "sha512-lib".to_string(),
+                features: lib_features,
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "opt-a".to_string(),
+            vec![VersionEntry {
+                name: "opt-a".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![],
+                cksum: "sha512-opta".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "opt-b".to_string(),
+            vec![VersionEntry {
+                name: "opt-b".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![],
+                cksum: "sha512-optb".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        let registry = MockRegistry { packages };
+        // "first-user" at end → popped first → activates lib with "a-feat" (opt-a in deps).
+        // "second-user" popped second → merge adds "b-feat".
+        // After merge, collect_feature_deps returns {opt-a, opt-b}.
+        // opt-a already in deps → continue. opt-b new → queued.
+        let root_deps = vec![root_dep("second-user", "^1.0"), root_dep("first-user", "^1.0")];
+        let res =
+            resolve(&root_deps, &BTreeMap::new(), &registry).expect("resolution should succeed");
+        let lib_pkg =
+            res.packages.iter().find(|p| p.name == "lib").expect("lib should be in resolution");
+        assert!(lib_pkg.features.contains("a-feat"));
+        assert!(lib_pkg.features.contains("b-feat"));
+        assert!(res.packages.iter().any(|p| p.name == "opt-a"));
+        assert!(res.packages.iter().any(|p| p.name == "opt-b"));
+    }
 }
