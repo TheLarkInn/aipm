@@ -1133,6 +1133,23 @@ mod tests {
     }
 
     #[test]
+    fn no_cycle_when_shared_subtree_revisits_node() {
+        // r2 -> s is added after s's diamond subtree exists, so the cycle BFS from s
+        // reaches `t` twice and must skip the already-visited node.
+        let mut reg = MockRegistry::new();
+        reg.add_package("r1", vec![("1.0.0", vec![dep("s", "^1.0")])]);
+        reg.add_package("r2", vec![("1.0.0", vec![dep("s", "^1.0")])]);
+        reg.add_package("s", vec![("1.0.0", vec![dep("p", "^1.0"), dep("q", "^1.0")])]);
+        reg.add_package("p", vec![("1.0.0", vec![dep("t", "^1.0")])]);
+        reg.add_package("q", vec![("1.0.0", vec![dep("t", "^1.0")])]);
+        reg.add_package("t", vec![("1.0.0", vec![])]);
+
+        let deps = vec![root_dep("r1", "^1.0"), root_dep("r2", "^1.0")];
+        let result = resolve(&deps, &BTreeMap::new(), &reg);
+        assert!(result.is_ok(), "shared diamond subtree is not a cycle");
+    }
+
+    #[test]
     fn prefer_highest_compatible_version() {
         // BDD: "Prefer the highest compatible version"
         let mut reg = MockRegistry::new();
