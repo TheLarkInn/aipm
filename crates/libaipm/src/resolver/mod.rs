@@ -1119,6 +1119,24 @@ mod tests {
     }
 
     #[test]
+    fn cycle_detection_skips_already_visited_nodes() {
+        // d fans out into a diamond (d -> x, y -> z). When the second parent adds an edge
+        // to d, the BFS from d reaches z twice and must skip the revisit.
+        let mut reg = MockRegistry::new();
+        reg.add_package("a", vec![("1.0.0", vec![dep("b", "^1.0"), dep("c", "^1.0")])]);
+        reg.add_package("b", vec![("1.0.0", vec![dep("d", "^1.0")])]);
+        reg.add_package("c", vec![("1.0.0", vec![dep("d", "^1.0")])]);
+        reg.add_package("d", vec![("1.0.0", vec![dep("x", "^1.0"), dep("y", "^1.0")])]);
+        reg.add_package("x", vec![("1.0.0", vec![dep("z", "^1.0")])]);
+        reg.add_package("y", vec![("1.0.0", vec![dep("z", "^1.0")])]);
+        reg.add_package("z", vec![("1.0.0", vec![])]);
+
+        let deps = vec![root_dep("a", "^1.0")];
+        let result = resolve(&deps, &BTreeMap::new(), &reg);
+        assert!(result.is_ok(), "nested diamond must not be reported as a cycle");
+    }
+
+    #[test]
     fn no_cycle_in_diamond() {
         // Diamond dependency (a->b, a->c, b->d, c->d) should not be a cycle.
         let mut reg = MockRegistry::new();
