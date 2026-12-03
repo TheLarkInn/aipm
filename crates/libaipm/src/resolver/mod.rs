@@ -2014,6 +2014,7 @@ mod tests {
         // Package "b" depends on "plugin" WITH the "extra" feature.
         // The "extra" feature activates an optional dep "heavy".
         // After merge, "heavy" should appear in the resolution.
+        // The queue is a stack, so "a" is processed first and "b" merges into it.
         let mut plugin_features = BTreeMap::new();
         plugin_features.insert("extra".to_string(), vec!["dep:heavy".to_string()]);
 
@@ -2081,7 +2082,7 @@ mod tests {
             }],
         );
         let registry = MockRegistry { packages };
-        let root_deps = vec![root_dep("a", "^1.0"), root_dep("b", "^1.0")];
+        let root_deps = vec![root_dep("b", "^1.0"), root_dep("a", "^1.0")];
         let pins = BTreeMap::new();
         let res = resolve(&root_deps, &pins, &registry).expect("resolution should succeed");
         let plugin = res
