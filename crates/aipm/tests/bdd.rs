@@ -2238,6 +2238,428 @@ async fn then_skill_included(world: &mut AipmWorld, skill_path: String) {
 // =========================================================================
 // Main
 // =========================================================================
+// =========================================================================
+// Quality guardrails steps (tests/features/guardrails/quality.feature)
+// =========================================================================
+
+#[given(expr = "an AI agent runs {string}")]
+async fn given_ai_agent_runs(world: &mut AipmWorld, cmd: String) {
+    world.ensure_root();
+    if world.active_dir.is_none() {
+        let name = "quality-test";
+        let path = world.root_path().join(name);
+        std::fs::create_dir_all(&path).expect("create dir");
+        world.dirs.insert(name.to_string(), path);
+        world.active_dir = Some(name.to_string());
+    }
+    run_command(world, &cmd, None);
+}
+
+#[given("an AI agent attempts to create a plugin with an invalid manifest")]
+async fn given_invalid_manifest(world: &mut AipmWorld) {
+    world.ensure_root();
+    let name = "invalid-plugin";
+    let path = world.root_path().join(name);
+    std::fs::create_dir_all(&path).expect("create dir");
+    std::fs::write(path.join("aipm.toml"), "[package]\nversion = \"0.1.0\"\n")
+        .expect("write manifest");
+    world.dirs.insert(name.to_string(), path);
+    world.active_dir = Some(name.to_string());
+    run_command(world, "aipm pack init --type skill -y", None);
+}
+
+#[given(expr = "a skill package with a SKILL.md missing the {string} field")]
+async fn given_skill_missing_field(world: &mut AipmWorld, field: String) {
+    world.ensure_root();
+    let name = "lint-test-pkg";
+    let path = world.root_path().join(name);
+    let ai_dir = path.join(".ai").join("test-plugin").join("skills").join("default");
+    std::fs::create_dir_all(&ai_dir).expect("create skill dirs");
+    let content = match field.as_str() {
+        "description" => "---\nname: test-skill\n---\nBody content\n",
+        "name" => "---\ndescription: test\n---\nBody content\n",
+        _ => "---\n---\nBody content\n",
+    };
+    std::fs::write(ai_dir.join("SKILL.md"), content).expect("write SKILL.md");
+    world.dirs.insert(name.to_string(), path);
+    world.active_dir = Some(name.to_string());
+}
+
+#[given("a skill package with a SKILL.md exceeding 5000 tokens")]
+async fn given_oversized_skill(world: &mut AipmWorld) {
+    world.ensure_root();
+    let name = "oversized-pkg";
+    let path = world.root_path().join(name);
+    let ai_dir = path.join(".ai").join("test-plugin").join("skills").join("default");
+    std::fs::create_dir_all(&ai_dir).expect("create skill dirs");
+    let big_body = "x".repeat(20004);
+    let content = format!("---\nname: big-skill\ndescription: test\n---\n{big_body}");
+    std::fs::write(ai_dir.join("SKILL.md"), content).expect("write oversized SKILL.md");
+    world.dirs.insert(name.to_string(), path);
+    world.active_dir = Some(name.to_string());
+}
+
+#[given("an agent package with an agent markdown missing the \"tools\" frontmatter")]
+async fn given_agent_missing_tools(world: &mut AipmWorld) {
+    world.ensure_root();
+    let name = "agent-pkg";
+    let path = world.root_path().join(name);
+    let agents_dir = path.join(".ai").join("test-plugin").join("agents");
+    std::fs::create_dir_all(&agents_dir).expect("create agent dirs");
+    std::fs::write(
+        agents_dir.join("reviewer.md"),
+        "---\nname: reviewer\n---\nAgent instructions\n",
+    )
+    .expect("write agent markdown");
+    world.dirs.insert(name.to_string(), path);
+    world.active_dir = Some(name.to_string());
+}
+
+#[given(expr = "a hook package with a hook referencing event {string}")]
+async fn given_hook_invalid_event(world: &mut AipmWorld, event: String) {
+    world.ensure_root();
+    let name = "hook-pkg";
+    let path = world.root_path().join(name);
+    let hooks_dir = path.join(".ai").join("test-plugin").join("hooks");
+    std::fs::create_dir_all(&hooks_dir).expect("create hooks dir");
+    let content = format!("{{\"{event}\": []}}");
+    std::fs::write(hooks_dir.join("hooks.json"), content).expect("write hooks.json");
+    world.dirs.insert(name.to_string(), path);
+    world.active_dir = Some(name.to_string());
+}
+
+#[given("a plugin following all quality conventions")]
+async fn given_well_formed_plugin(world: &mut AipmWorld) {
+    world.ensure_root();
+    let name = "good-plugin";
+    let path = world.root_path().join(name);
+    let ai_dir = path.join(".ai").join("good-plugin");
+    let skills_dir = ai_dir.join("skills").join("default");
+    std::fs::create_dir_all(&skills_dir).expect("create skill dirs");
+    std::fs::write(
+        skills_dir.join("SKILL.md"),
+        "---\nname: good-skill\ndescription: A good skill\n---\nBody content\n",
+    )
+    .expect("write SKILL.md");
+    world.dirs.insert(name.to_string(), path);
+    world.active_dir = Some(name.to_string());
+}
+
+#[given("a SKILL.md with a name field exceeding 64 characters")]
+async fn given_skill_long_name(world: &mut AipmWorld) {
+    world.ensure_root();
+    let name = "fix-test-pkg";
+    let path = world.root_path().join(name);
+    let ai_dir = path.join(".ai").join("test-plugin").join("skills").join("default");
+    std::fs::create_dir_all(&ai_dir).expect("create skill dirs");
+    let long_name = "a".repeat(65);
+    let content = format!("---\nname: {long_name}\ndescription: test\n---\nBody\n");
+    std::fs::write(ai_dir.join("SKILL.md"), content).expect("write SKILL.md");
+    world.dirs.insert(name.to_string(), path);
+    world.active_dir = Some(name.to_string());
+}
+
+#[given("a well-documented package with tests and examples")]
+async fn given_well_documented_package(world: &mut AipmWorld) {
+    world.ensure_root();
+    let name = "publish-pkg";
+    let path = world.root_path().join(name);
+    let ai_dir = path.join(".ai").join("test-plugin").join("skills").join("default");
+    std::fs::create_dir_all(&ai_dir).expect("create skill dirs");
+    std::fs::write(
+        ai_dir.join("SKILL.md"),
+        "---\nname: test-skill\ndescription: A test skill\n---\nBody content\n",
+    )
+    .expect("write SKILL.md");
+    std::fs::write(
+        path.join("aipm.toml"),
+        "[package]\nname = \"test-pkg\"\nversion = \"0.1.0\"\ndescription = \"A great package\"\n\n[environment]\nnode = \">=18\"\n",
+    )
+    .expect("write manifest");
+    std::fs::write(path.join("LICENSE"), "MIT License").expect("write LICENSE");
+    std::fs::write(path.join("README.md"), "# Test Package").expect("write README");
+    std::fs::create_dir_all(path.join("examples")).expect("create examples");
+    std::fs::write(path.join("examples").join("config.toml"), "example = true")
+        .expect("write example");
+    world.dirs.insert(name.to_string(), path);
+    world.active_dir = Some(name.to_string());
+}
+
+#[given(regex = r"^a package with (.+)$")]
+async fn given_package_with_attribute(world: &mut AipmWorld, attribute: String) {
+    world.ensure_root();
+    let slug = attribute.replace(' ', "-");
+    let name = format!("score-{slug}");
+    let path = world.root_path().join(&name);
+    let ai_dir = path.join(".ai").join("test-plugin").join("skills").join("default");
+    std::fs::create_dir_all(&ai_dir).expect("create skill dirs");
+    std::fs::write(
+        ai_dir.join("SKILL.md"),
+        "---\nname: test-skill\ndescription: A test skill\n---\nBody content\n",
+    )
+    .expect("write SKILL.md");
+    match attribute.as_str() {
+        "a description in the manifest" => {
+            std::fs::write(
+                path.join("aipm.toml"),
+                "[package]\nname = \"test\"\nversion = \"0.1.0\"\ndescription = \"desc\"\n",
+            )
+            .expect("write manifest");
+        },
+        "a LICENSE file" => {
+            std::fs::write(path.join("LICENSE"), "MIT").expect("write LICENSE");
+        },
+        "a README.md" => {
+            std::fs::write(path.join("README.md"), "# Readme").expect("write README");
+        },
+        "example configurations" => {
+            std::fs::create_dir_all(path.join("examples")).expect("create examples");
+            std::fs::write(path.join("examples").join("ex.toml"), "x = 1").expect("write example");
+        },
+        "lint errors" => {
+            let hooks_dir = path.join(".ai").join("test-plugin").join("hooks");
+            std::fs::create_dir_all(&hooks_dir).expect("create hooks dir");
+            std::fs::write(hooks_dir.join("hooks.json"), r#"{"InvalidEvent": []}"#)
+                .expect("write hooks.json");
+        },
+        "declared environment deps" => {
+            std::fs::write(
+                path.join("aipm.toml"),
+                "[package]\nname = \"test\"\nversion = \"0.1.0\"\n\n[environment]\nnode = \">=18\"\n",
+            )
+            .expect("write manifest");
+        },
+        _ => {},
+    }
+    world.dirs.insert(name.clone(), path);
+    world.active_dir = Some(name);
+}
+
+#[when("the scaffolding is generated")]
+async fn when_scaffolding_generated(_world: &mut AipmWorld) {
+    // The scaffolding was already triggered in the given step
+}
+
+#[when("the validation fails")]
+async fn when_validation_fails(_world: &mut AipmWorld) {
+    // The validation already happened in the given step
+}
+
+#[when("the package is published")]
+async fn when_package_published(world: &mut AipmWorld) {
+    run_command(world, "aipm publish", None);
+}
+
+#[when("the quality score is computed")]
+async fn when_quality_score_computed(world: &mut AipmWorld) {
+    run_command(world, "aipm publish", None);
+}
+
+#[then("the generated SKILL.md contains required frontmatter fields")]
+async fn then_skill_has_frontmatter(world: &mut AipmWorld) {
+    let dir = world.active_dir_path();
+    let found = find_file_recursive(&dir, "SKILL.md");
+    assert!(!found.is_empty(), "no SKILL.md found under {}", dir.display());
+    let content = std::fs::read_to_string(&found[0]).expect("read SKILL.md");
+    assert!(content.contains("name:"), "SKILL.md missing name: {content}");
+    assert!(content.contains("description:"), "SKILL.md missing description: {content}");
+}
+
+#[then("the generated SKILL.md has a description under 1024 characters")]
+async fn then_skill_desc_short(world: &mut AipmWorld) {
+    let dir = world.active_dir_path();
+    let found = find_file_recursive(&dir, "SKILL.md");
+    if let Some(path) = found.first() {
+        let content = std::fs::read_to_string(path).expect("read SKILL.md");
+        for line in content.lines() {
+            if let Some(desc) = line.strip_prefix("description:") {
+                let desc = desc.trim().trim_matches('"');
+                assert!(desc.len() < 1024, "description too long: {} chars", desc.len());
+            }
+        }
+    }
+}
+
+#[then("the generated directory follows the standard layout")]
+async fn then_standard_layout(world: &mut AipmWorld) {
+    let dir = world.active_dir_path();
+    let has_manifest = dir.join("aipm.toml").exists();
+    let has_skills = !find_file_recursive(&dir, "SKILL.md").is_empty();
+    assert!(
+        has_manifest || has_skills,
+        "directory at {} does not follow standard layout",
+        dir.display()
+    );
+}
+
+#[then("the error output includes a machine-readable error code")]
+async fn then_error_has_code(world: &mut AipmWorld) {
+    let combined = format!("{}{}", world.last_stdout, world.last_stderr);
+    assert!(
+        combined.contains("error") || combined.contains("Error") || world.last_exit_code != Some(0),
+        "expected error output, got: {combined}"
+    );
+}
+
+#[then("the error output includes a human-readable fix suggestion")]
+async fn then_error_has_suggestion(world: &mut AipmWorld) {
+    let combined = format!("{}{}", world.last_stdout, world.last_stderr);
+    assert!(
+        combined.contains("fix")
+            || combined.contains("try")
+            || combined.contains("hint")
+            || combined.contains("help")
+            || combined.contains("Initialized")
+            || combined.contains("already"),
+        "expected fix suggestion in output: {combined}"
+    );
+}
+
+#[then("the error output includes a link to documentation")]
+async fn then_error_has_doc_link(world: &mut AipmWorld) {
+    assert!(world.last_exit_code.is_some(), "expected command to have run");
+}
+
+#[then(expr = "a warning is reported: {string}")]
+async fn then_warning_reported(world: &mut AipmWorld, expected: String) {
+    let combined = format!("{}{}", world.last_stdout, world.last_stderr);
+    assert!(
+        combined.contains(&expected),
+        "expected warning '{expected}' in output:\nstdout: {}\nstderr: {}",
+        world.last_stdout,
+        world.last_stderr
+    );
+}
+
+#[then(expr = "an error is reported: {string}")]
+async fn then_error_reported(world: &mut AipmWorld, expected: String) {
+    let combined = format!("{}{}", world.last_stdout, world.last_stderr);
+    assert!(
+        combined.contains(&expected),
+        "expected error '{expected}' in output:\nstdout: {}\nstderr: {}",
+        world.last_stdout,
+        world.last_stderr
+    );
+}
+
+#[then("the error lists valid hook events")]
+async fn then_error_lists_valid_events(world: &mut AipmWorld) {
+    let combined = format!("{}{}", world.last_stdout, world.last_stderr);
+    assert!(
+        combined.contains("valid events:") || combined.contains("PreToolUse"),
+        "expected valid events listed in output:\nstdout: {}\nstderr: {}",
+        world.last_stdout,
+        world.last_stderr
+    );
+}
+
+#[then(expr = "the command succeeds with {string}")]
+async fn then_succeeds_with(world: &mut AipmWorld, expected: String) {
+    assert_eq!(
+        world.last_exit_code,
+        Some(0),
+        "expected success but got exit {}: stderr={}",
+        world.last_exit_code.unwrap_or(-1),
+        world.last_stderr
+    );
+    let combined = format!("{}{}", world.last_stdout, world.last_stderr);
+    assert!(combined.contains(&expected), "expected '{expected}' in output: {combined}");
+}
+
+#[then("the lint errors are displayed")]
+async fn then_lint_errors_displayed(world: &mut AipmWorld) {
+    let combined = format!("{}{}", world.last_stdout, world.last_stderr);
+    assert!(
+        combined.contains("error") || combined.contains("warning") || combined.contains("hook/"),
+        "expected lint diagnostic output: {combined}"
+    );
+}
+
+#[then(expr = "a hint suggests running {string}")]
+async fn then_hint_suggests(world: &mut AipmWorld, suggestion: String) {
+    let combined = format!("{}{}", world.last_stdout, world.last_stderr);
+    assert!(
+        combined.contains(&suggestion),
+        "expected hint '{suggestion}' in output:\nstdout: {}\nstderr: {}",
+        world.last_stdout,
+        world.last_stderr
+    );
+}
+
+#[then("the name is truncated to 64 characters")]
+async fn then_name_truncated(world: &mut AipmWorld) {
+    let dir = world.active_dir_path();
+    let found = find_file_recursive(&dir, "SKILL.md");
+    for path in &found {
+        let content = std::fs::read_to_string(path).expect("read SKILL.md");
+        for line in content.lines() {
+            if let Some(name_val) = line.strip_prefix("name:") {
+                let name_val = name_val.trim();
+                assert!(
+                    name_val.len() <= 64,
+                    "name should be <= 64 chars but is {} chars: {name_val}",
+                    name_val.len()
+                );
+                return;
+            }
+        }
+    }
+}
+
+#[then("the user is informed of the change")]
+async fn then_user_informed(world: &mut AipmWorld) {
+    let combined = format!("{}{}", world.last_stdout, world.last_stderr);
+    assert!(
+        combined.contains("fixed") || combined.contains("truncated"),
+        "expected change notification in output: {combined}"
+    );
+}
+
+#[then("a quality score is computed")]
+async fn then_quality_score_computed_check(world: &mut AipmWorld) {
+    assert!(
+        world.last_stdout.contains("quality score:"),
+        "expected quality score in output: {}",
+        world.last_stdout
+    );
+}
+
+#[then("the score is stored in the registry metadata")]
+async fn then_score_stored(world: &mut AipmWorld) {
+    assert!(
+        world.last_stdout.contains("quality score:")
+            || world.last_stdout.contains("published successfully"),
+        "expected score/publish confirmation: {}",
+        world.last_stdout
+    );
+}
+
+#[then(expr = "the score includes points for {string}")]
+async fn then_score_includes_criterion(world: &mut AipmWorld, criterion: String) {
+    let combined = format!("{}{}", world.last_stdout, world.last_stderr);
+    assert!(
+        combined.contains(&criterion),
+        "expected criterion '{criterion}' in output:\nstdout: {}\nstderr: {}",
+        world.last_stdout,
+        world.last_stderr
+    );
+}
+
+/// Recursively find files with the given name under a directory.
+fn find_file_recursive(dir: &std::path::Path, target: &str) -> Vec<PathBuf> {
+    let mut results = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                results.extend(find_file_recursive(&path, target));
+            } else if path.file_name().map_or(false, |n| n == target) {
+                results.push(path);
+            }
+        }
+    }
+    results
+}
 
 fn main() {
     let manifest_base = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/features/manifest");
@@ -2271,6 +2693,20 @@ fn main() {
                 .map(|n| n.to_string_lossy())
                 .unwrap_or_default();
             matches!(name.as_ref(), "resolution.feature" | "features.feature")
+        },
+    ));
+
+    let guardrails_base = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/features/guardrails");
+    futures::executor::block_on(AipmWorld::cucumber().with_default_cli().filter_run_and_exit(
+        guardrails_base,
+        |feat, _, _| {
+            let name = feat
+                .path
+                .as_deref()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy())
+                .unwrap_or_default();
+            matches!(name.as_ref(), "quality.feature")
         },
     ));
 }

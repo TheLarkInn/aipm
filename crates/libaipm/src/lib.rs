@@ -29,6 +29,7 @@ pub mod orchestration;
 pub mod path_security;
 pub mod platform;
 pub mod portability;
+pub mod publish;
 pub mod registry;
 pub mod resolver;
 pub mod reuse;

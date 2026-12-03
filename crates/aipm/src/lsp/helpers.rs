@@ -490,8 +490,8 @@ mod tests {
         assert!(index.contains_key("source/misplaced-features"));
         assert!(index.contains_key("instructions/oversized"));
         assert!(index.contains_key("valid-tool-name"));
-        // 20 rules total (19 quality rules + source/misplaced-features)
-        assert_eq!(index.len(), 20);
+        // 21 rules total (20 quality rules + source/misplaced-features)
+        assert_eq!(index.len(), 21);
     }
 
     #[test]
