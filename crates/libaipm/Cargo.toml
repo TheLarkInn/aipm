@@ -89,3 +89,7 @@ harness = false
 [[test]]
 name = "bdd_reuse"
 harness = false
+
+[[test]]
+name = "bdd_cross_stack"
+harness = false
