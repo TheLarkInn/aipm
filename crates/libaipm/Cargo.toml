@@ -93,3 +93,7 @@ harness = false
 [[test]]
 name = "bdd_cross_stack"
 harness = false
+
+[[test]]
+name = "bdd_host_versioning"
+harness = false
