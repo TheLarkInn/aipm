@@ -245,19 +245,20 @@ fn component_kinds_from(components: &Components) -> Vec<ComponentKind> {
 mod tests {
     use super::*;
 
-    fn skill_manifest() -> Manifest {
-        Manifest {
-            package: Some(crate::manifest::types::Package {
-                name: "test-skill".into(),
-                version: "1.0.0".into(),
-                description: None,
-                plugin_type: Some("skill".into()),
-                files: None,
-                engines: None,
-                source: None,
-            }),
-            ..Manifest::default()
+    fn skill_package() -> crate::manifest::types::Package {
+        crate::manifest::types::Package {
+            name: "test-skill".into(),
+            version: "1.0.0".into(),
+            description: None,
+            plugin_type: Some("skill".into()),
+            files: None,
+            engines: None,
+            source: None,
         }
+    }
+
+    fn skill_manifest() -> Manifest {
+        Manifest { package: Some(skill_package()), ..Manifest::default() }
     }
 
     #[test]
@@ -276,43 +277,45 @@ mod tests {
 
     #[test]
     fn publish_missing_type() {
-        let mut m = skill_manifest();
-        if let Some(p) = m.package.as_mut() {
-            p.plugin_type = None;
-        }
+        let mut pkg = skill_package();
+        pkg.plugin_type = None;
+        let m = Manifest { package: Some(pkg), ..Manifest::default() };
         assert!(publish(&m).is_err());
     }
 
     #[test]
     fn publish_composite_no_components() {
-        let mut m = skill_manifest();
-        if let Some(p) = m.package.as_mut() {
-            p.plugin_type = Some("composite".into());
-        }
+        let mut pkg = skill_package();
+        pkg.plugin_type = Some("composite".into());
+        let m = Manifest { package: Some(pkg), ..Manifest::default() };
         assert!(publish(&m).is_err());
     }
 
     #[test]
     fn publish_composite_empty_components() {
-        let mut m = skill_manifest();
-        if let Some(p) = m.package.as_mut() {
-            p.plugin_type = Some("composite".into());
-        }
-        m.components = Some(Components::default());
+        let mut pkg = skill_package();
+        pkg.plugin_type = Some("composite".into());
+        let m = Manifest {
+            package: Some(pkg),
+            components: Some(Components::default()),
+            ..Manifest::default()
+        };
         assert!(publish(&m).is_err());
     }
 
     #[test]
     fn publish_composite_with_skills() {
-        let mut m = skill_manifest();
-        if let Some(p) = m.package.as_mut() {
-            p.plugin_type = Some("composite".into());
-            p.name = "toolkit".into();
-        }
-        m.components = Some(Components {
-            skills: Some(vec!["skills/lint/SKILL.md".into()]),
-            ..Components::default()
-        });
+        let mut pkg = skill_package();
+        pkg.plugin_type = Some("composite".into());
+        pkg.name = "toolkit".into();
+        let m = Manifest {
+            package: Some(pkg),
+            components: Some(Components {
+                skills: Some(vec!["skills/lint/SKILL.md".into()]),
+                ..Components::default()
+            }),
+            ..Manifest::default()
+        };
         let r = publish(&m).expect("should publish composite");
         assert_eq!(r.component_type, PluginType::Composite);
         assert!(r.component_kinds.contains(&ComponentKind::Skill));
@@ -347,6 +350,19 @@ mod tests {
         assert!(kinds.contains(&ComponentKind::Agent));
         assert!(!kinds.contains(&ComponentKind::Hook));
         assert!(!kinds.contains(&ComponentKind::Mcp));
+    }
+
+    #[test]
+    fn component_kinds_from_mcp_and_lsp() {
+        let c = Components {
+            mcp_servers: Some(vec!["mcp.json".into()]),
+            lsp_servers: Some(vec!["lsp.json".into()]),
+            ..Components::default()
+        };
+        let kinds = component_kinds_from(&c);
+        assert!(kinds.contains(&ComponentKind::Mcp));
+        assert!(kinds.contains(&ComponentKind::Lsp));
+        assert!(!kinds.contains(&ComponentKind::Skill));
     }
 
     #[test]
