@@ -2100,6 +2100,42 @@ mod tests {
     }
 
     #[test]
+    fn merge_features_skips_optional_dep_already_activated() {
+        // Both features unlock the same optional dep, so the merge triggered by the
+        // second root dep finds "heavy" already in the package's dependency list.
+        let mut plugin_features = BTreeMap::new();
+        plugin_features.insert("one".to_string(), vec!["dep:heavy".to_string()]);
+        plugin_features.insert("two".to_string(), vec!["dep:heavy".to_string()]);
+        let mut reg = MockRegistry::new();
+        reg.packages.insert(
+            "plugin".to_string(),
+            vec![VersionEntry {
+                name: "plugin".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "heavy".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec![],
+                    optional: true,
+                    default_features: true,
+                }],
+                cksum: "sha512-plugin".to_string(),
+                features: plugin_features,
+                yanked: false,
+            }],
+        );
+        reg.add_package("heavy", vec![("1.0.0", vec![])]);
+        let root_deps = vec![
+            root_dep_with_features("plugin", "^1.0", vec!["one"]),
+            root_dep_with_features("plugin", "^1.0", vec!["two"]),
+        ];
+        let res = resolve(&root_deps, &BTreeMap::new(), &reg).expect("resolution should succeed");
+        let plugin = res.packages.iter().find(|p| p.name == "plugin").expect("plugin present");
+        assert!(plugin.features.contains("one") && plugin.features.contains("two"));
+        assert_eq!(plugin.dependencies.iter().filter(|d| d.as_str() == "heavy").count(), 1);
+    }
+
+    #[test]
     fn merge_features_in_main_loop_on_duplicate_root_dep() {
         // Two root deps for the same package with different features.
         // The second one hits find_unified in the main loop and merges.
