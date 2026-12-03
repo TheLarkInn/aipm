@@ -192,6 +192,26 @@ mod tests {
         assert!(result.is_err());
     }
 
+    #[test]
+    fn error_variants_display_their_context() {
+        let io_err = || std::io::Error::other("boom");
+        let io = Error::Io { path: std::path::PathBuf::from("/x/y"), source: io_err() };
+        assert!(io.to_string().contains("/x/y"));
+        assert!(Error::Seek { source: io_err() }.to_string().contains("seek"));
+        assert!(Error::Read { source: io_err() }.to_string().contains("read"));
+        assert!(Error::Write { source: io_err() }.to_string().contains("write"));
+    }
+
+    #[test]
+    fn read_content_reports_read_error_for_invalid_utf8() {
+        let temp = tempfile::tempdir().unwrap_or_else(|_| unreachable_tempdir());
+        let path = temp.path().join("bin.dat");
+        std::fs::write(&path, [0xff_u8, 0xfe, 0xfd]).unwrap_or_else(|_| {});
+
+        let mut locked = LockedFile::open(&path).unwrap_or_else(|_| unreachable_locked());
+        assert!(matches!(locked.read_content(), Err(Error::Read { .. })));
+    }
+
     /// Fallback that satisfies the type checker without `unwrap()` / `panic!()`.
     fn unreachable_tempdir() -> tempfile::TempDir {
         tempfile::tempdir_in(".").unwrap_or_else(|_| {
