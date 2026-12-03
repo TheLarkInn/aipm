@@ -1420,6 +1420,17 @@ mod tests {
     }
 
     #[test]
+    fn resolve_no_matching_version_returns_no_match() {
+        let mut reg = MockRegistry::new();
+        reg.add_package("foo", vec![("1.0.0", vec![])]);
+
+        let deps = vec![root_dep("foo", "^3.0")];
+        let result = resolve(&deps, &BTreeMap::new(), &reg);
+
+        assert!(matches!(result, Err(Error::NoMatch { ref name, .. }) if name == "foo"));
+    }
+
+    #[test]
     fn optional_dep_included_with_feature() {
         // Feature-activated optional dep
         let mut reg = MockRegistry::new();
