@@ -239,6 +239,29 @@ pub struct Environment {
 
     /// Runtime version constraints.
     pub runtime: Option<BTreeMap<String, String>>,
+
+    /// Host tool compatibility declarations.
+    pub hosts: Option<HostDeclarations>,
+}
+
+/// Host tool compatibility declarations.
+///
+/// Declares which AI host tools (and version ranges) a plugin is compatible with.
+#[derive(Debug, Default, Clone, Deserialize)]
+pub struct HostDeclarations {
+    /// Strict mode — fail hard on incompatible host version.
+    pub strict: Option<bool>,
+
+    /// Per-host entries keyed by host tool name.
+    #[serde(flatten)]
+    pub entries: BTreeMap<String, HostEntry>,
+}
+
+/// A single host tool compatibility entry.
+#[derive(Debug, Clone, Deserialize)]
+pub struct HostEntry {
+    /// Version requirement (e.g. `">=4.0.0"`, `"*"`).
+    pub version: String,
 }
 
 /// Environment variable declarations — supports simple list or detailed specs.
