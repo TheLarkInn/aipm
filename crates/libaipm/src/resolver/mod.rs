@@ -2081,7 +2081,8 @@ mod tests {
             }],
         );
         let registry = MockRegistry { packages };
-        let root_deps = vec![root_dep("a", "^1.0"), root_dep("b", "^1.0")];
+        // The queue pops from the end, so "a" activates plugin first and "b" merges "extra".
+        let root_deps = vec![root_dep("b", "^1.0"), root_dep("a", "^1.0")];
         let pins = BTreeMap::new();
         let res = resolve(&root_deps, &pins, &registry).expect("resolution should succeed");
         let plugin = res
