@@ -879,6 +879,24 @@ mod tests {
     }
 
     #[test]
+    fn resolve_cycle_detection_skips_already_visited_diamond_nodes() {
+        // `b` already has a diamond below it (b -> m, n -> z). When `a` later
+        // depends on `b`, the cycle-detection BFS reaches `z` twice and must
+        // skip the second visit instead of re-expanding it.
+        let mut reg = MockRegistry::new();
+        reg.add_package("a", vec![("1.0.0", vec![dep("b", "^1.0")])]);
+        reg.add_package("b", vec![("1.0.0", vec![dep("m", "^1.0"), dep("n", "^1.0")])]);
+        reg.add_package("m", vec![("1.0.0", vec![dep("z", "^1.0")])]);
+        reg.add_package("n", vec![("1.0.0", vec![dep("z", "^1.0")])]);
+        reg.add_package("z", vec![("1.0.0", vec![])]);
+
+        let deps = vec![root_dep("a", "^1.0"), root_dep("b", "^1.0")];
+        let result = resolve(&deps, &BTreeMap::new(), &reg);
+        assert!(result.is_ok(), "diamond below a shared dep is not a cycle: {:?}", result.err());
+        assert_eq!(result.map(|r| r.packages.len()).unwrap_or(0), 5);
+    }
+
+    #[test]
     fn resolve_empty_deps() {
         let reg = MockRegistry::new();
         let result = resolve(&[], &BTreeMap::new(), &reg).unwrap();
