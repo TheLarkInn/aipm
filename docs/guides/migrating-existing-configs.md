@@ -156,23 +156,29 @@ git commit -m "chore: migrate .claude configs to .ai marketplace plugins"
 ## Output layout
 
 After migration, each detected artifact appears under `.ai/` as a named plugin directory.
-A `.claude-plugin/plugin.json` manifest is always generated; `aipm.toml` is only generated
-when `--manifest` is passed:
+A `plugin.json` manifest is always generated inside a metadata subdirectory;
+`aipm.toml` is only generated when `--manifest` is passed.
+
+The metadata directory name depends on the source engine:
+
+- **Claude Code** (`.claude/`) sources → `.claude-plugin/`
+- **Copilot CLI** (`.github/`) sources → `.plugin/`
 
 ```
 .ai/
-  my-skill/
+  my-skill/                       # from a Claude source
     .claude-plugin/
       plugin.json
     skills/
       my-skill/
         SKILL.md
     aipm.toml     # present with --manifest
-  my-agent/
-    .claude-plugin/
+  my-copilot-skill/               # from a Copilot source
+    .plugin/
       plugin.json
-    agents/
-      my-agent.md
+    skills/
+      my-copilot-skill/
+        SKILL.md
     aipm.toml     # present with --manifest
 ```
 

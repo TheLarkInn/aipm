@@ -182,18 +182,25 @@ edit these manifests afterward to add `engines`, `environment`, or `dependencies
 ## Output Structure
 
 After migration, the `.ai/` directory follows the standard marketplace layout.
-Each plugin directory contains a `.claude-plugin/plugin.json` manifest (always
-generated) and an `aipm.toml` manifest (only when `--manifest` is passed). The
-artifact files are placed in type-specific subdirectories:
+Each plugin directory contains a metadata subdirectory with a `plugin.json`
+manifest (always generated) and an `aipm.toml` manifest (only when `--manifest`
+is passed). The metadata directory name depends on the source engine:
+
+- **Claude Code** (`.claude/`) sources → `.claude-plugin/`
+- **Copilot CLI** (`.github/`) sources → `.plugin/`
+
+The artifact files are placed in type-specific subdirectories:
 
 ```
 .ai/
-  .claude-plugin/
-    marketplace.json            # auto-generated plugin registry
+  .claude-plugin/                 # Claude sources
+    marketplace.json              # auto-generated plugin registry
+  .plugin/                        # Copilot sources (when .github/ artifacts present)
+    marketplace.json              # auto-generated plugin registry
   <marketplace-name>/
-    <plugin-name>/              # one directory per migrated plugin
-      .claude-plugin/
-        plugin.json             # always generated
+    <plugin-name>/                # one directory per migrated plugin
+      .claude-plugin/             # or .plugin/ for Copilot-sourced plugins
+        plugin.json               # always generated
       aipm.toml                 # only if --manifest was passed
       skills/
         <name>/
@@ -325,7 +332,7 @@ copying the file into the plugin directory and updating the reference in
 
 | Error | Cause | Resolution |
 |-------|-------|------------|
-| `marketplace directory does not exist at <path>` | `.ai/.claude-plugin/` is missing and automatic initialization failed | Follow the recovery instructions printed by the command, then re-run `aipm migrate` |
+| `marketplace directory does not exist at <path>` | The metadata directory (`.ai/.claude-plugin/` or `.ai/.plugin/`) is missing and automatic initialization failed | Follow the recovery instructions printed by the command, then re-run `aipm migrate` |
 | `source directory does not exist: <path>` | The path passed to `--source` does not exist | Verify the path and re-run |
 | `unsupported source type '<src>'` | `--source` value is not `.claude` or `.github` | Use a supported source type |
 | `failed to parse marketplace.json at <path>: <detail>` | `marketplace.json` contains invalid JSON — `<detail>` includes the line and column | Fix the JSON manually or delete the file and re-run `aipm init --marketplace` |
