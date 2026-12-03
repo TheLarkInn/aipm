@@ -72,3 +72,7 @@ harness = false
 [[test]]
 name = "bdd_registry_link"
 harness = false
+
+[[test]]
+name = "bdd_local_and_registry"
+harness = false
