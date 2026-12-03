@@ -175,6 +175,50 @@ mod tests {
     }
 
     #[test]
+    fn conflict_error_with_only_new_chain() {
+        let err = Error::Conflict(Box::new(ConflictDetail {
+            name: "util".to_string(),
+            existing_req: "1.0.0".to_string(),
+            existing_source: "root".to_string(),
+            new_req: "=2.0.0".to_string(),
+            new_source: "b".to_string(),
+            existing_chain: vec![],
+            new_chain: vec!["root".to_string(), "b".to_string()],
+        }));
+        let msg = err.to_string();
+        assert!(msg.contains("root -> b -> util"));
+        assert!(!msg.contains("\n    -> util"));
+    }
+
+    #[test]
+    fn conflict_error_with_only_existing_chain() {
+        let err = Error::Conflict(Box::new(ConflictDetail {
+            name: "util".to_string(),
+            existing_req: "1.0.0".to_string(),
+            existing_source: "a".to_string(),
+            new_req: "=2.0.0".to_string(),
+            new_source: "root".to_string(),
+            existing_chain: vec!["root".to_string(), "a".to_string()],
+            new_chain: vec![],
+        }));
+        let msg = err.to_string();
+        assert!(msg.contains("root -> a -> util"));
+    }
+
+    #[test]
+    fn circular_error_with_empty_cycle() {
+        let err = Error::Circular { cycle: vec![] };
+        assert_eq!(err.to_string(), "circular dependency detected: ");
+    }
+
+    #[test]
+    fn build_chain_stops_at_lockfile() {
+        let mut m = std::collections::BTreeMap::new();
+        m.insert("x".to_string(), "lockfile".to_string());
+        assert_eq!(build_chain("x", &m), vec!["lockfile"]);
+    }
+
+    #[test]
     fn build_chain_simple() {
         let mut source_map = std::collections::BTreeMap::new();
         source_map.insert("skill-a".to_string(), "root".to_string());
