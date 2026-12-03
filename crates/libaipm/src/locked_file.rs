@@ -192,6 +192,29 @@ mod tests {
         assert!(result.is_err());
     }
 
+    #[test]
+    fn read_invalid_utf8_returns_read_error() {
+        let temp = tempfile::tempdir().unwrap_or_else(|_| unreachable_tempdir());
+        let path = temp.path().join("binary.json");
+        std::fs::write(&path, [0xff_u8, 0xfe, 0xfd]).unwrap_or_else(|_| {});
+
+        let mut locked = LockedFile::open(&path).unwrap_or_else(|_| unreachable_locked());
+        let err = locked.read_content();
+        assert!(matches!(err, Err(Error::Read { .. })));
+        let msg = err.map_or_else(|e| e.to_string(), |_| String::new());
+        assert!(msg.starts_with("Failed to read locked file"));
+    }
+
+    #[test]
+    fn error_display_messages() {
+        let mk = || std::io::Error::other("boom");
+        let io = Error::Io { path: std::path::PathBuf::from("/x"), source: mk() };
+        assert!(io.to_string().contains("Locked file I/O error at /x"));
+        assert!(Error::Seek { source: mk() }.to_string().contains("seek"));
+        assert!(Error::Read { source: mk() }.to_string().contains("read"));
+        assert!(Error::Write { source: mk() }.to_string().contains("write"));
+    }
+
     /// Fallback that satisfies the type checker without `unwrap()` / `panic!()`.
     fn unreachable_tempdir() -> tempfile::TempDir {
         tempfile::tempdir_in(".").unwrap_or_else(|_| {
