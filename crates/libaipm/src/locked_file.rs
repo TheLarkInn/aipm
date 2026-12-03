@@ -192,6 +192,33 @@ mod tests {
         assert!(result.is_err());
     }
 
+    #[test]
+    fn read_content_on_write_only_handle_returns_read_error() {
+        let temp = tempfile::tempdir().unwrap_or_else(|_| unreachable_tempdir());
+        let path = temp.path().join("wo.json");
+        let Ok(file) = OpenOptions::new().write(true).create(true).truncate(false).open(&path)
+        else {
+            return;
+        };
+        let mut locked = LockedFile { file };
+        let result = locked.read_content();
+        assert!(matches!(result, Err(Error::Read { .. })));
+    }
+
+    #[test]
+    fn write_content_on_read_only_handle_returns_write_error() {
+        let temp = tempfile::tempdir().unwrap_or_else(|_| unreachable_tempdir());
+        let path = temp.path().join("ro.json");
+        std::fs::write(&path, b"data").unwrap_or_else(|_| {});
+        let Ok(file) = OpenOptions::new().read(true).open(&path) else {
+            return;
+        };
+        let mut locked = LockedFile { file };
+        let result = locked.write_content("x");
+        assert!(matches!(result, Err(Error::Write { .. })));
+        assert!(result.err().is_some_and(|e| e.to_string().contains("Failed to write")));
+    }
+
     /// Fallback that satisfies the type checker without `unwrap()` / `panic!()`.
     fn unreachable_tempdir() -> tempfile::TempDir {
         tempfile::tempdir_in(".").unwrap_or_else(|_| {
