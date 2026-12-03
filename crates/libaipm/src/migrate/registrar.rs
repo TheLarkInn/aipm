@@ -7,14 +7,27 @@ use crate::fs::Fs;
 use super::{Error, PluginEntry};
 
 /// Append migrated plugins to `marketplace.json` without modifying existing entries.
-pub fn register_plugins(ai_dir: &Path, entries: &[PluginEntry], fs: &dyn Fs) -> Result<(), Error> {
+pub fn register_plugins(
+    ai_dir: &Path,
+    metadata_dir: &str,
+    entries: &[PluginEntry],
+    fs: &dyn Fs,
+) -> Result<(), Error> {
     if entries.is_empty() {
         return Ok(());
     }
 
     tracing::debug!(count = entries.len(), "registering plugins in marketplace.json");
 
-    let marketplace_path = ai_dir.join(".claude-plugin").join("marketplace.json");
+    let marketplace_path = ai_dir.join(metadata_dir).join("marketplace.json");
+
+    if !fs.exists(&marketplace_path) {
+        if let Some(parent) = marketplace_path.parent() {
+            fs.create_dir_all(parent)?;
+        }
+        let fresh = crate::generate::marketplace::create("local-marketplace", &[]);
+        fs.write_file(&marketplace_path, fresh.as_bytes())?;
+    }
 
     let gen_entries: Vec<crate::generate::marketplace::Entry<'_>> = entries
         .iter()
@@ -91,6 +104,7 @@ mod tests {
     impl crate::fs::Fs for MockFs {
         fn exists(&self, path: &Path) -> bool {
             self.exists.contains(path)
+                || self.files.lock().expect("MockFs::exists: mutex poisoned").contains_key(path)
         }
 
         fn create_dir_all(&self, _: &Path) -> std::io::Result<()> {
@@ -151,7 +165,7 @@ mod tests {
         fs.set_file(marketplace_path(), r#"{"name":"test-marketplace","plugins":[]}"#.to_string());
 
         let entries = vec![entry("deploy", None), entry("lint", None)];
-        let result = register_plugins(Path::new("/ai"), &entries, &fs);
+        let result = register_plugins(Path::new("/ai"), ".claude-plugin", &entries, &fs);
         assert!(result.is_ok());
 
         let written = fs.get_written(&marketplace_path());
@@ -168,7 +182,7 @@ mod tests {
         );
 
         let entries = vec![entry("deploy", None)];
-        let result = register_plugins(Path::new("/ai"), &entries, &fs);
+        let result = register_plugins(Path::new("/ai"), ".claude-plugin", &entries, &fs);
         assert!(result.is_ok());
 
         let written = fs.get_written(&marketplace_path());
@@ -183,7 +197,7 @@ mod tests {
         fs.set_file(marketplace_path(), original.to_string());
 
         let entries = vec![entry("deploy", None)];
-        let result = register_plugins(Path::new("/ai"), &entries, &fs);
+        let result = register_plugins(Path::new("/ai"), ".claude-plugin", &entries, &fs);
         assert!(result.is_ok());
 
         // No write should occur when all entries are already registered (no unnecessary I/O).
@@ -210,7 +224,7 @@ mod tests {
         );
 
         let entries = vec![entry("deploy", None)];
-        let result = register_plugins(Path::new("/ai"), &entries, &fs);
+        let result = register_plugins(Path::new("/ai"), ".claude-plugin", &entries, &fs);
         assert!(result.is_ok());
 
         let written = fs.get_written(&marketplace_path());
@@ -232,7 +246,7 @@ mod tests {
         fs.set_file(marketplace_path(), r#"{"plugins":[]}"#.to_string());
 
         let entries = vec![entry("deploy", Some("Deploy app"))];
-        let result = register_plugins(Path::new("/ai"), &entries, &fs);
+        let result = register_plugins(Path::new("/ai"), ".claude-plugin", &entries, &fs);
         assert!(result.is_ok());
 
         let parsed = parse_written_marketplace(&fs);
@@ -249,7 +263,7 @@ mod tests {
         fs.set_file(marketplace_path(), r#"{"plugins":[]}"#.to_string());
 
         let entries = vec![entry("deploy", None)];
-        let result = register_plugins(Path::new("/ai"), &entries, &fs);
+        let result = register_plugins(Path::new("/ai"), ".claude-plugin", &entries, &fs);
         assert!(result.is_ok());
 
         let parsed = parse_written_marketplace(&fs);
@@ -266,7 +280,7 @@ mod tests {
         fs.set_file(marketplace_path(), r#"{"plugins":[]}"#.to_string());
 
         let entries = vec![entry("deploy", Some("Deploy app")), entry("lint", None)];
-        let result = register_plugins(Path::new("/ai"), &entries, &fs);
+        let result = register_plugins(Path::new("/ai"), ".claude-plugin", &entries, &fs);
         assert!(result.is_ok());
 
         let parsed = parse_written_marketplace(&fs);
@@ -298,7 +312,7 @@ mod tests {
         fs.set_file(marketplace_path(), r#"{"name":"my-marketplace"}"#.to_string());
 
         let entries = vec![entry("deploy", None)];
-        let result = register_plugins(Path::new("/ai"), &entries, &fs);
+        let result = register_plugins(Path::new("/ai"), ".claude-plugin", &entries, &fs);
         assert!(
             matches!(result, Err(Error::Io(_))),
             "missing 'plugins' key should produce Error::Io, not Error::MarketplaceJsonParse"
@@ -314,7 +328,7 @@ mod tests {
         fs.set_file(marketplace_path(), r#"{"plugins":"not-an-array"}"#.to_string());
 
         let entries = vec![entry("deploy", None)];
-        let result = register_plugins(Path::new("/ai"), &entries, &fs);
+        let result = register_plugins(Path::new("/ai"), ".claude-plugin", &entries, &fs);
         assert!(
             matches!(result, Err(Error::Io(_))),
             "'plugins' as non-array should produce Error::Io, not Error::MarketplaceJsonParse"
@@ -322,14 +336,27 @@ mod tests {
     }
 
     #[test]
-    fn register_returns_error_when_marketplace_file_not_found() {
-        // No file is set in the mock — read_to_string returns NotFound,
-        // covering the Err branch of the `?` on the read_to_string call.
+    fn register_creates_marketplace_when_missing() {
         let fs = MockFs::new();
 
         let entries = vec![entry("deploy", None)];
-        let result = register_plugins(Path::new("/ai"), &entries, &fs);
-        assert!(result.is_err());
+        let result = register_plugins(Path::new("/ai"), ".claude-plugin", &entries, &fs);
+        assert!(result.is_ok(), "registrar should auto-create marketplace.json");
+
+        let written = fs.get_written(Path::new("/ai/.claude-plugin/marketplace.json"));
+        assert!(written.as_ref().is_some_and(|c| c.contains("deploy")));
+    }
+
+    #[test]
+    fn register_creates_marketplace_under_plugin_dir() {
+        let fs = MockFs::new();
+
+        let entries = vec![entry("deploy", None)];
+        let result = register_plugins(Path::new("/ai"), ".plugin", &entries, &fs);
+        assert!(result.is_ok(), "registrar should auto-create marketplace.json under .plugin");
+
+        let written = fs.get_written(Path::new("/ai/.plugin/marketplace.json"));
+        assert!(written.as_ref().is_some_and(|c| c.contains("deploy")));
     }
 
     #[test]
@@ -341,7 +368,7 @@ mod tests {
         fs.set_fail_write();
 
         let entries = vec![entry("deploy", None)];
-        let result = register_plugins(Path::new("/ai"), &entries, &fs);
+        let result = register_plugins(Path::new("/ai"), ".claude-plugin", &entries, &fs);
         assert!(result.is_err());
     }
 
@@ -354,7 +381,7 @@ mod tests {
         fs.set_file(marketplace_path(), "not valid json {{{".to_string());
 
         let entries = vec![entry("deploy", None)];
-        let result = register_plugins(Path::new("/ai"), &entries, &fs);
+        let result = register_plugins(Path::new("/ai"), ".claude-plugin", &entries, &fs);
         assert!(
             matches!(result, Err(Error::MarketplaceJsonParse { .. })),
             "invalid JSON should produce Error::MarketplaceJsonParse, not Error::Io"
@@ -368,7 +395,7 @@ mod tests {
         // it would get a NotFound error. With an empty slice it must return
         // Ok(()) immediately without touching the filesystem.
         let fs = MockFs::new();
-        let result = register_plugins(Path::new("/ai"), &[], &fs);
+        let result = register_plugins(Path::new("/ai"), ".claude-plugin", &[], &fs);
         assert!(result.is_ok());
         // Nothing should have been written either.
         assert!(fs.get_written(&marketplace_path()).is_none());

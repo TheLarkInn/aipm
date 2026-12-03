@@ -31,6 +31,7 @@ pub fn emit_plugin<S: BuildHasher>(
     existing_names: &HashSet<String, S>,
     rename_counter: &mut u32,
     manifest: bool,
+    metadata_dir: &str,
     fs: &dyn Fs,
 ) -> Result<(String, Vec<Action>), Error> {
     let mut actions = Vec::new();
@@ -55,7 +56,7 @@ pub fn emit_plugin<S: BuildHasher>(
 
     // 2. Create directory structure
     fs.create_dir_all(&plugin_dir)?;
-    fs.create_dir_all(&plugin_dir.join(".claude-plugin"))?;
+    fs.create_dir_all(&plugin_dir.join(metadata_dir))?;
 
     // 3. Handle artifact types
     match artifact.kind {
@@ -110,7 +111,7 @@ pub fn emit_plugin<S: BuildHasher>(
 
     // 7. Generate .claude-plugin/plugin.json
     let plugin_json = generate_plugin_json(&plugin_name, &artifact.metadata, &artifact.kind);
-    write_file(&plugin_dir.join(".claude-plugin").join("plugin.json"), &plugin_json, fs)?;
+    write_file(&plugin_dir.join(metadata_dir).join("plugin.json"), &plugin_json, fs)?;
 
     actions.push(Action::PluginCreated {
         name: plugin_name.clone(),
@@ -258,6 +259,7 @@ pub fn emit_plugin_with_name(
     plugin_name: &str,
     ai_dir: &Path,
     manifest: bool,
+    metadata_dir: &str,
     fs: &dyn Fs,
 ) -> Result<Vec<Action>, Error> {
     let mut actions = Vec::new();
@@ -285,7 +287,7 @@ pub fn emit_plugin_with_name(
     let plugin_dir = ai_dir.join(plugin_name);
 
     fs.create_dir_all(&plugin_dir)?;
-    fs.create_dir_all(&plugin_dir.join(".claude-plugin"))?;
+    fs.create_dir_all(&plugin_dir.join(metadata_dir))?;
 
     match artifact.kind {
         ArtifactKind::Skill => {
@@ -335,7 +337,7 @@ pub fn emit_plugin_with_name(
     }
 
     let plugin_json = generate_plugin_json(plugin_name, &artifact.metadata, &artifact.kind);
-    write_file(&plugin_dir.join(".claude-plugin").join("plugin.json"), &plugin_json, fs)?;
+    write_file(&plugin_dir.join(metadata_dir).join("plugin.json"), &plugin_json, fs)?;
 
     actions.push(Action::PluginCreated {
         name: plugin_name.to_string(),
@@ -357,6 +359,7 @@ pub fn emit_package_plugin(
     artifacts: &[Artifact],
     ai_dir: &Path,
     manifest: bool,
+    metadata_dir: &str,
     fs: &dyn Fs,
 ) -> Result<Vec<Action>, Error> {
     let mut actions = Vec::new();
@@ -388,7 +391,7 @@ pub fn emit_package_plugin(
     let plugin_dir = ai_dir.join(plugin_name);
 
     fs.create_dir_all(&plugin_dir)?;
-    fs.create_dir_all(&plugin_dir.join(".claude-plugin"))?;
+    fs.create_dir_all(&plugin_dir.join(metadata_dir))?;
 
     let emit_result = emit_package_artifacts(artifacts, &plugin_dir, fs)?;
 
@@ -418,7 +421,7 @@ pub fn emit_package_plugin(
         artifacts.first().map_or_else(ArtifactMetadata::default, |a| a.metadata.clone());
     let all_kinds: Vec<ArtifactKind> = artifacts.iter().map(|a| a.kind.clone()).collect();
     let plugin_json = generate_plugin_json_multi(plugin_name, &first_metadata, &all_kinds);
-    write_file(&plugin_dir.join(".claude-plugin").join("plugin.json"), &plugin_json, fs)?;
+    write_file(&plugin_dir.join(metadata_dir).join("plugin.json"), &plugin_json, fs)?;
 
     let plugin_type = if has_multiple_types {
         "composite"
@@ -1377,7 +1380,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_skill_artifact();
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         // Check that aipm.toml was written
         assert!(fs.get_written(Path::new("/ai/deploy/aipm.toml")).is_some());
@@ -1393,7 +1404,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_skill_artifact();
-        let _result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let _result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
 
         let toml_content = fs.get_written(Path::new("/ai/deploy/aipm.toml"));
         assert!(toml_content.is_some());
@@ -1412,7 +1431,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_skill_artifact();
-        let _result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let _result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
 
         let json_content = fs.get_written(Path::new("/ai/deploy/.claude-plugin/plugin.json"));
         assert!(json_content.is_some());
@@ -1430,7 +1457,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_skill_artifact();
-        let _result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let _result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
 
         let skill_content = fs.get_written(Path::new("/ai/deploy/skills/deploy/SKILL.md"));
         assert!(skill_content.is_some_and(|c| c == "Deploy content"));
@@ -1461,7 +1496,15 @@ mod tests {
             },
         };
 
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok(), "emit_plugin should succeed even with an absolute file entry");
     }
 
@@ -1482,7 +1525,15 @@ mod tests {
         let mut counter = 0;
         let mut artifact = make_skill_artifact();
         artifact.referenced_scripts = vec![PathBuf::from("scripts/deploy.sh")];
-        let _result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let _result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
 
         let script_content = fs.get_written(Path::new("/ai/deploy/scripts/deploy.sh"));
         assert!(script_content.is_some());
@@ -1499,7 +1550,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_skill_artifact();
-        let _result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let _result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
 
         let content = fs.get_written(Path::new("/ai/deploy/skills/deploy/SKILL.md"));
         assert!(content.as_ref().is_some_and(|c| c.contains("${CLAUDE_SKILL_DIR}/../../scripts/")));
@@ -1515,7 +1574,15 @@ mod tests {
         let mut counter = 0;
         let mut artifact = make_skill_artifact();
         artifact.metadata.hooks = Some("PreToolUse: check_deploy".to_string());
-        let _result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let _result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
 
         let hooks_content = fs.get_written(Path::new("/ai/deploy/hooks/hooks.json"));
         assert!(hooks_content.is_some());
@@ -1535,7 +1602,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_command_artifact();
-        let _result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let _result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
 
         let skill_content = fs.get_written(Path::new("/ai/review/skills/review/SKILL.md"));
         assert!(skill_content
@@ -1552,7 +1627,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_command_artifact();
-        let _result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let _result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
 
         let skill_content = fs.get_written(Path::new("/ai/review/skills/review/SKILL.md"));
         assert!(skill_content.as_ref().is_some_and(|c| c.starts_with("---\n")));
@@ -1575,7 +1658,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_command_artifact();
-        let _result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let _result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
 
         let skill_content = fs.get_written(Path::new("/ai/review/skills/review/SKILL.md"));
         assert!(
@@ -1764,7 +1855,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_command_artifact();
-        let _result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let _result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
 
         let skill_content = fs.get_written(Path::new("/ai/review/skills/review/SKILL.md"));
         assert!(skill_content
@@ -1807,7 +1906,15 @@ mod tests {
         let mut counter = 0;
         let mut artifact = make_skill_artifact();
         artifact.referenced_scripts = vec![PathBuf::from("scripts/missing.sh")];
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         // Script should not be written
         assert!(fs.get_written(Path::new("/ai/deploy/scripts/missing.sh")).is_none());
@@ -1830,7 +1937,15 @@ mod tests {
         let mut counter = 0;
         let mut artifact = make_command_artifact();
         artifact.referenced_scripts = vec![PathBuf::from("scripts/run.sh")];
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         let script_content = fs.get_written(Path::new("/ai/review/scripts/run.sh"));
@@ -1876,7 +1991,15 @@ mod tests {
         let mut counter = 0;
         let mut artifact = make_skill_artifact();
         artifact.name = "../etc".to_string();
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         if let Some((_, actions)) = result.ok() {
             assert!(actions.iter().any(|a| matches!(a, Action::Skipped { .. })));
@@ -1892,7 +2015,15 @@ mod tests {
         let mut counter = 0;
         let mut artifact = make_skill_artifact();
         artifact.name = "a/b".to_string();
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         if let Some((_, actions)) = result.ok() {
             assert!(actions.iter().any(|a| matches!(a, Action::Skipped { .. })));
@@ -1949,7 +2080,15 @@ mod tests {
         let mut artifact = make_skill_artifact();
         artifact.files = vec![PathBuf::from("SKILL.md"), PathBuf::from("scripts/deploy.sh")];
         artifact.referenced_scripts = vec![PathBuf::from("scripts/deploy.sh")];
-        let _result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let _result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
 
         // SKILL.md should be copied to skill dir
         assert!(fs.get_written(Path::new("/ai/deploy/skills/deploy/SKILL.md")).is_some());
@@ -1973,7 +2112,15 @@ mod tests {
         let mut artifact = make_skill_artifact();
         artifact.files = vec![PathBuf::from("SKILL.md"), PathBuf::from("scripts/helper.sh")];
         // helper.sh is NOT in referenced_scripts
-        let _result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let _result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
 
         // Unreferenced scripts stay in the skill dir
         assert!(fs.get_written(Path::new("/ai/deploy/skills/deploy/scripts/helper.sh")).is_some());
@@ -1993,7 +2140,15 @@ mod tests {
         let mut counter = 0;
         let mut artifact = make_skill_artifact();
         artifact.referenced_scripts = vec![PathBuf::from("scripts/tools/deploy.sh")];
-        let _result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let _result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
 
         // Nested path should be preserved under scripts/
         assert!(fs.get_written(Path::new("/ai/deploy/scripts/tools/deploy.sh")).is_some());
@@ -2012,7 +2167,15 @@ mod tests {
         let mut counter = 0;
         let mut artifact = make_skill_artifact();
         artifact.files = vec![PathBuf::from("SKILL.md"), PathBuf::from("README.md")];
-        let _result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let _result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
 
         // SKILL.md should have rewritten paths
         let skill = fs.get_written(Path::new("/ai/deploy/skills/deploy/SKILL.md"));
@@ -2028,7 +2191,14 @@ mod tests {
         fs.files.insert(PathBuf::from("/src/skills/deploy/SKILL.md"), "Deploy content".to_string());
 
         let artifact = make_skill_artifact();
-        let result = emit_plugin_with_name(&artifact, "my-plugin", Path::new("/ai"), true, &fs);
+        let result = emit_plugin_with_name(
+            &artifact,
+            "my-plugin",
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         // Check that files were written at the specified plugin name
@@ -2043,7 +2213,14 @@ mod tests {
         fs.files.insert(PathBuf::from("/src/commands/review.md"), "Review code".to_string());
 
         let artifact = make_command_artifact();
-        let result = emit_plugin_with_name(&artifact, "review-plugin", Path::new("/ai"), true, &fs);
+        let result = emit_plugin_with_name(
+            &artifact,
+            "review-plugin",
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         let skill = fs.get_written(Path::new("/ai/review-plugin/skills/review/SKILL.md"));
@@ -2060,7 +2237,14 @@ mod tests {
 
         let mut artifact = make_skill_artifact();
         artifact.referenced_scripts = vec![PathBuf::from("scripts/run.sh")];
-        let result = emit_plugin_with_name(&artifact, "deploy", Path::new("/ai"), true, &fs);
+        let result = emit_plugin_with_name(
+            &artifact,
+            "deploy",
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         assert!(fs.get_written(Path::new("/ai/deploy/scripts/run.sh")).is_some());
@@ -2073,7 +2257,14 @@ mod tests {
 
         let mut artifact = make_skill_artifact();
         artifact.metadata.hooks = Some("PreToolUse: check".to_string());
-        let result = emit_plugin_with_name(&artifact, "deploy", Path::new("/ai"), true, &fs);
+        let result = emit_plugin_with_name(
+            &artifact,
+            "deploy",
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         assert!(fs.get_written(Path::new("/ai/deploy/hooks/hooks.json")).is_some());
@@ -2085,7 +2276,8 @@ mod tests {
         fs.files.insert(PathBuf::from("/src/skills/deploy/SKILL.md"), "Deploy content".to_string());
 
         let artifact = make_skill_artifact();
-        let result = emit_package_plugin("auth", &[artifact], Path::new("/ai"), true, &fs);
+        let result =
+            emit_package_plugin("auth", &[artifact], Path::new("/ai"), true, ".claude-plugin", &fs);
         assert!(result.is_ok());
 
         // Check plugin structure
@@ -2107,7 +2299,14 @@ mod tests {
 
         let skill = make_skill_artifact();
         let cmd = make_command_artifact();
-        let result = emit_package_plugin("auth", &[skill, cmd], Path::new("/ai"), true, &fs);
+        let result = emit_package_plugin(
+            "auth",
+            &[skill, cmd],
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         // Both artifacts should be present
@@ -2127,7 +2326,8 @@ mod tests {
         let mut artifact = make_skill_artifact();
         artifact.metadata.hooks = Some("PreToolUse: check_deploy".to_string());
 
-        let result = emit_package_plugin("auth", &[artifact], Path::new("/ai"), true, &fs);
+        let result =
+            emit_package_plugin("auth", &[artifact], Path::new("/ai"), true, ".claude-plugin", &fs);
         assert!(result.is_ok());
 
         let hooks = fs.get_written(Path::new("/ai/auth/hooks/hooks.json"));
@@ -2151,7 +2351,14 @@ mod tests {
         skill.metadata.hooks = Some("PreToolUse: check_deploy".to_string());
         let hook = make_hook_artifact();
 
-        let result = emit_package_plugin("auth", &[skill, hook], Path::new("/ai"), true, &fs);
+        let result = emit_package_plugin(
+            "auth",
+            &[skill, hook],
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         let toml = fs.get_written(Path::new("/ai/auth/aipm.toml"));
@@ -2171,7 +2378,8 @@ mod tests {
         let mut artifact = make_skill_artifact();
         artifact.referenced_scripts = vec![PathBuf::from("scripts/run.sh")];
 
-        let result = emit_package_plugin("auth", &[artifact], Path::new("/ai"), true, &fs);
+        let result =
+            emit_package_plugin("auth", &[artifact], Path::new("/ai"), true, ".claude-plugin", &fs);
         assert!(result.is_ok());
 
         assert!(fs.get_written(Path::new("/ai/auth/scripts/run.sh")).is_some());
@@ -2187,7 +2395,14 @@ mod tests {
 
         let mut artifact = make_skill_artifact();
         artifact.referenced_scripts = vec![PathBuf::from("scripts/missing.sh")];
-        let result = emit_plugin_with_name(&artifact, "deploy", Path::new("/ai"), true, &fs);
+        let result = emit_plugin_with_name(
+            &artifact,
+            "deploy",
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         assert!(fs.get_written(Path::new("/ai/deploy/scripts/missing.sh")).is_none());
     }
@@ -2198,7 +2413,8 @@ mod tests {
         fs.files.insert(PathBuf::from("/src/commands/review.md"), "Review code".to_string());
 
         let cmd = make_command_artifact();
-        let result = emit_package_plugin("auth", &[cmd], Path::new("/ai"), true, &fs);
+        let result =
+            emit_package_plugin("auth", &[cmd], Path::new("/ai"), true, ".claude-plugin", &fs);
         assert!(result.is_ok());
 
         // Should be skill type (command converts to skill)
@@ -2215,7 +2431,8 @@ mod tests {
         let mut artifact = make_skill_artifact();
         artifact.referenced_scripts = vec![PathBuf::from("scripts/missing.sh")];
 
-        let result = emit_package_plugin("auth", &[artifact], Path::new("/ai"), true, &fs);
+        let result =
+            emit_package_plugin("auth", &[artifact], Path::new("/ai"), true, ".claude-plugin", &fs);
         assert!(result.is_ok());
         // Missing script should not be written
         assert!(fs.get_written(Path::new("/ai/auth/scripts/missing.sh")).is_none());
@@ -2224,7 +2441,8 @@ mod tests {
     #[test]
     fn emit_package_plugin_empty_artifacts() {
         let fs = MockFs::new();
-        let result = emit_package_plugin("empty", &[], Path::new("/ai"), true, &fs);
+        let result =
+            emit_package_plugin("empty", &[], Path::new("/ai"), true, ".claude-plugin", &fs);
         assert!(result.is_ok());
         let actions = result.ok().unwrap_or_default();
         assert!(actions.is_empty());
@@ -2237,7 +2455,15 @@ mod tests {
         let artifact = make_skill_artifact();
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, false, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            false,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         // aipm.toml should NOT be written
         assert!(fs.get_written(Path::new("/ai/deploy/aipm.toml")).is_none());
@@ -2250,7 +2476,14 @@ mod tests {
         let mut fs = MockFs::new();
         fs.files.insert(PathBuf::from("/src/skills/deploy/SKILL.md"), "Deploy content".to_string());
         let artifact = make_skill_artifact();
-        let result = emit_plugin_with_name(&artifact, "deploy", Path::new("/ai"), false, &fs);
+        let result = emit_plugin_with_name(
+            &artifact,
+            "deploy",
+            Path::new("/ai"),
+            false,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         assert!(fs.get_written(Path::new("/ai/deploy/aipm.toml")).is_none());
         assert!(fs.get_written(Path::new("/ai/deploy/.claude-plugin/plugin.json")).is_some());
@@ -2261,7 +2494,14 @@ mod tests {
         let mut fs = MockFs::new();
         fs.files.insert(PathBuf::from("/src/skills/deploy/SKILL.md"), "Deploy content".to_string());
         let artifact = make_skill_artifact();
-        let result = emit_package_plugin("auth", &[artifact], Path::new("/ai"), false, &fs);
+        let result = emit_package_plugin(
+            "auth",
+            &[artifact],
+            Path::new("/ai"),
+            false,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         assert!(fs.get_written(Path::new("/ai/auth/aipm.toml")).is_none());
         assert!(fs.get_written(Path::new("/ai/auth/.claude-plugin/plugin.json")).is_some());
@@ -2347,7 +2587,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_agent_artifact();
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         assert!(fs.get_written(Path::new("/ai/reviewer/agents/reviewer.md")).is_some());
@@ -2367,7 +2615,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_agent_artifact();
-        let _result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let _result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
 
         let json = fs.get_written(Path::new("/ai/reviewer/.claude-plugin/plugin.json"));
         assert!(json.as_ref().is_some_and(|c| c.contains("\"agents\"")));
@@ -2380,7 +2636,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_mcp_artifact();
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         let mcp_content = fs.get_written(Path::new("/ai/project-mcp-servers/.mcp.json"));
@@ -2398,7 +2662,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_mcp_artifact();
-        let _result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let _result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
 
         let json = fs.get_written(Path::new("/ai/project-mcp-servers/.claude-plugin/plugin.json"));
         assert!(json.as_ref().is_some_and(|c| c.contains("\"mcpServers\"")));
@@ -2411,7 +2683,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_hook_artifact();
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         let hooks_content = fs.get_written(Path::new("/ai/project-hooks/hooks/hooks.json"));
@@ -2429,7 +2709,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_hook_artifact();
-        let _result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let _result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
 
         let json = fs.get_written(Path::new("/ai/project-hooks/.claude-plugin/plugin.json"));
         assert!(json.as_ref().is_some_and(|c| c.contains("\"hooks\"")));
@@ -2443,7 +2731,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_output_style_artifact();
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         let style_content = fs.get_written(Path::new("/ai/concise/concise.md"));
@@ -2462,7 +2758,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_output_style_artifact();
-        let _result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let _result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
 
         let json = fs.get_written(Path::new("/ai/concise/.claude-plugin/plugin.json"));
         assert!(json.as_ref().is_some_and(|c| c.contains("\"outputStyles\"")));
@@ -2474,7 +2778,14 @@ mod tests {
         fs.files.insert(PathBuf::from("/src/agents/reviewer.md"), "Agent content.".to_string());
 
         let artifact = make_agent_artifact();
-        let result = emit_plugin_with_name(&artifact, "reviewer", Path::new("/ai"), true, &fs);
+        let result = emit_plugin_with_name(
+            &artifact,
+            "reviewer",
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         assert!(fs.get_written(Path::new("/ai/reviewer/agents/reviewer.md")).is_some());
     }
@@ -2483,8 +2794,14 @@ mod tests {
     fn emit_plugin_with_name_mcp() {
         let fs = MockFs::new();
         let artifact = make_mcp_artifact();
-        let result =
-            emit_plugin_with_name(&artifact, "project-mcp-servers", Path::new("/ai"), true, &fs);
+        let result = emit_plugin_with_name(
+            &artifact,
+            "project-mcp-servers",
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         assert!(fs.get_written(Path::new("/ai/project-mcp-servers/.mcp.json")).is_some());
     }
@@ -2493,7 +2810,14 @@ mod tests {
     fn emit_plugin_with_name_hook() {
         let fs = MockFs::new();
         let artifact = make_hook_artifact();
-        let result = emit_plugin_with_name(&artifact, "project-hooks", Path::new("/ai"), true, &fs);
+        let result = emit_plugin_with_name(
+            &artifact,
+            "project-hooks",
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         assert!(fs.get_written(Path::new("/ai/project-hooks/hooks/hooks.json")).is_some());
     }
@@ -2507,7 +2831,14 @@ mod tests {
         let fs = MockFs::new();
         let mut artifact = make_hook_artifact();
         artifact.metadata.hooks = Some("PreToolUse: echo check".to_string());
-        let result = emit_plugin_with_name(&artifact, "project-hooks", Path::new("/ai"), true, &fs);
+        let result = emit_plugin_with_name(
+            &artifact,
+            "project-hooks",
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         // hooks.json written once by emit_hooks_config (from raw_content)
         assert!(fs.get_written(Path::new("/ai/project-hooks/hooks/hooks.json")).is_some());
@@ -2519,7 +2850,14 @@ mod tests {
         fs.files.insert(PathBuf::from("/src/output-styles/concise.md"), "Be concise.".to_string());
 
         let artifact = make_output_style_artifact();
-        let result = emit_plugin_with_name(&artifact, "concise", Path::new("/ai"), true, &fs);
+        let result = emit_plugin_with_name(
+            &artifact,
+            "concise",
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         assert!(fs.get_written(Path::new("/ai/concise/concise.md")).is_some());
     }
@@ -2532,7 +2870,14 @@ mod tests {
 
         let skill = make_skill_artifact();
         let agent = make_agent_artifact();
-        let result = emit_package_plugin("auth", &[skill, agent], Path::new("/ai"), true, &fs);
+        let result = emit_package_plugin(
+            "auth",
+            &[skill, agent],
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         assert!(fs.get_written(Path::new("/ai/auth/skills/deploy/SKILL.md")).is_some());
@@ -2550,7 +2895,14 @@ mod tests {
 
         let hook = make_hook_artifact();
         let mcp = make_mcp_artifact();
-        let result = emit_package_plugin("infra", &[hook, mcp], Path::new("/ai"), true, &fs);
+        let result = emit_package_plugin(
+            "infra",
+            &[hook, mcp],
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         assert!(fs.get_written(Path::new("/ai/infra/hooks/hooks.json")).is_some());
@@ -2576,7 +2928,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         // Hook scripts use source_path.parent() for resolution
@@ -2593,7 +2953,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         assert!(fs
             .get_written(Path::new("/ai/project-mcp-servers/.mcp.json"))
@@ -2608,7 +2976,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_err());
     }
 
@@ -2624,7 +3000,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         assert!(fs.get_written(Path::new("/ai/project-hooks/hooks/hooks.json")).is_some());
     }
@@ -2693,7 +3077,14 @@ mod tests {
         fs.files.insert(PathBuf::from("/src/output-styles/concise.md"), "Be concise.".to_string());
 
         let artifact = make_output_style_artifact();
-        let result = emit_package_plugin("styles", &[artifact], Path::new("/ai"), true, &fs);
+        let result = emit_package_plugin(
+            "styles",
+            &[artifact],
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         let toml = fs.get_written(Path::new("/ai/styles/aipm.toml"));
@@ -2706,7 +3097,8 @@ mod tests {
         let fs = MockFs::new();
 
         let mcp = make_mcp_artifact();
-        let result = emit_package_plugin("mcp", &[mcp], Path::new("/ai"), true, &fs);
+        let result =
+            emit_package_plugin("mcp", &[mcp], Path::new("/ai"), true, ".claude-plugin", &fs);
         assert!(result.is_ok());
 
         let toml = fs.get_written(Path::new("/ai/mcp/aipm.toml"));
@@ -2716,7 +3108,8 @@ mod tests {
     #[test]
     fn emit_package_plugin_unsafe_plugin_name() {
         let fs = MockFs::new();
-        let result = emit_package_plugin("../evil", &[], Path::new("/ai"), true, &fs);
+        let result =
+            emit_package_plugin("../evil", &[], Path::new("/ai"), true, ".claude-plugin", &fs);
         assert!(result.is_ok());
         let actions = result.ok().unwrap_or_default();
         assert!(actions.iter().any(|a| matches!(a, Action::Skipped { .. })));
@@ -2728,7 +3121,8 @@ mod tests {
         fs.files.insert(PathBuf::from("/src/skills/deploy/SKILL.md"), "Deploy".to_string());
         let mut artifact = make_skill_artifact();
         artifact.name = "../bad".to_string();
-        let result = emit_package_plugin("auth", &[artifact], Path::new("/ai"), true, &fs);
+        let result =
+            emit_package_plugin("auth", &[artifact], Path::new("/ai"), true, ".claude-plugin", &fs);
         assert!(result.is_ok());
         let actions = result.ok().unwrap_or_default();
         assert!(actions.iter().any(|a| matches!(a, Action::Skipped { .. })));
@@ -2739,7 +3133,14 @@ mod tests {
         let mut fs = MockFs::new();
         fs.files.insert(PathBuf::from("/src/skills/deploy/SKILL.md"), "Deploy".to_string());
         let artifact = make_skill_artifact();
-        let result = emit_plugin_with_name(&artifact, "../evil", Path::new("/ai"), true, &fs);
+        let result = emit_plugin_with_name(
+            &artifact,
+            "../evil",
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         let actions = result.ok().unwrap_or_default();
         assert!(actions.iter().any(|a| matches!(a, Action::Skipped { .. })));
@@ -2751,7 +3152,14 @@ mod tests {
         fs.files.insert(PathBuf::from("/src/skills/deploy/SKILL.md"), "Deploy".to_string());
         let mut artifact = make_skill_artifact();
         artifact.name = "a/b".to_string();
-        let result = emit_plugin_with_name(&artifact, "plugin", Path::new("/ai"), true, &fs);
+        let result = emit_plugin_with_name(
+            &artifact,
+            "plugin",
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         let actions = result.ok().unwrap_or_default();
         assert!(actions.iter().any(|a| matches!(a, Action::Skipped { .. })));
@@ -2953,7 +3361,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_lsp_artifact();
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         let lsp_content = fs.get_written(Path::new("/ai/project-lsp/lsp.json"));
@@ -2978,7 +3394,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_extension_artifact();
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         // config.json should be written from raw_content
@@ -3005,7 +3429,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         assert!(fs
             .get_written(Path::new("/ai/project-lsp/lsp.json"))
@@ -3029,7 +3461,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         // Without raw_content, config.json is not written as config; both files are just copied
@@ -3063,7 +3503,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         // config.json written from raw_content
@@ -3079,7 +3527,14 @@ mod tests {
     fn emit_plugin_with_name_lsp_server() {
         let fs = MockFs::new();
         let artifact = make_lsp_artifact();
-        let result = emit_plugin_with_name(&artifact, "project-lsp", Path::new("/ai"), true, &fs);
+        let result = emit_plugin_with_name(
+            &artifact,
+            "project-lsp",
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         assert!(fs.get_written(Path::new("/ai/project-lsp/lsp.json")).is_some());
     }
@@ -3093,7 +3548,14 @@ mod tests {
         );
 
         let artifact = make_extension_artifact();
-        let result = emit_plugin_with_name(&artifact, "my-ext", Path::new("/ai"), true, &fs);
+        let result = emit_plugin_with_name(
+            &artifact,
+            "my-ext",
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         assert!(fs.get_written(Path::new("/ai/my-ext/extensions/my-ext/config.json")).is_some());
     }
@@ -3108,7 +3570,14 @@ mod tests {
 
         let lsp = make_lsp_artifact();
         let ext = make_extension_artifact();
-        let result = emit_package_plugin("copilot", &[lsp, ext], Path::new("/ai"), true, &fs);
+        let result = emit_package_plugin(
+            "copilot",
+            &[lsp, ext],
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
 
         assert!(fs.get_written(Path::new("/ai/copilot/lsp.json")).is_some());
@@ -3399,8 +3868,14 @@ mod tests {
             metadata: ArtifactMetadata::default(),
         };
 
-        let result =
-            emit_package_plugin("multi", &[artifact_a, artifact_b], Path::new("/ai"), false, &fs);
+        let result = emit_package_plugin(
+            "multi",
+            &[artifact_a, artifact_b],
+            Path::new("/ai"),
+            false,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         let actions = result.unwrap();
 
@@ -3517,7 +3992,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0u32;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, false, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            false,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok(), "emit_plugin should succeed: {result:?}");
 
         // hooks/hooks.json must exist (written by step 3 via raw_content)
@@ -3552,7 +4035,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         // The function succeeds even though index.js could not be read.
         assert!(result.is_ok(), "emit_plugin should succeed despite unreadable file: {result:?}");
 
@@ -3593,7 +4084,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(
             result.is_ok(),
             "emit_plugin should succeed even when dest.parent() is None: {result:?}"
@@ -3658,7 +4157,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok(), "emit_plugin should succeed when non-regular file is skipped");
         // SKILL.md was emitted
         assert!(
@@ -3700,7 +4207,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok(), "emit_plugin should succeed when non-regular script is skipped");
         // Script was NOT copied (skipped as non-regular file)
         assert!(
@@ -3721,7 +4236,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_err(), "should fail when command source file is unreadable");
     }
 
@@ -3736,7 +4259,15 @@ mod tests {
         let artifact = make_skill_artifact(); // files: [SKILL.md]
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_err(), "should fail when skill file is unreadable");
     }
 
@@ -3753,7 +4284,15 @@ mod tests {
         let artifact = make_skill_artifact();
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_err(), "should fail when skill file write fails");
     }
 
@@ -3775,7 +4314,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_err(), "should fail when agent source file is unreadable");
     }
 
@@ -3799,7 +4346,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_err(), "should fail when agent file write fails");
     }
 
@@ -3822,7 +4377,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_err(), "should fail when mcp source file is unreadable");
     }
 
@@ -3845,7 +4408,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_err(), "should fail when hooks source file is unreadable");
     }
 
@@ -3866,7 +4437,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_err(), "should fail when output style source file is unreadable");
     }
 
@@ -3890,7 +4469,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_err(), "should fail when output style write fails");
     }
 
@@ -3913,7 +4500,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_err(), "should fail when lsp source file is unreadable");
     }
 
@@ -3943,7 +4538,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_err(), "should fail when referenced script is unreadable");
     }
 
@@ -3973,7 +4576,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_err(), "should fail when script write fails");
     }
 
@@ -4002,7 +4613,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, false, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            false,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok(), "emit_plugin should succeed when dest has no parent: {result:?}");
     }
 
@@ -4066,7 +4685,15 @@ mod tests {
         let mut counter = 0;
 
         // Act: emit_plugin must succeed even though SKILL.md is not a regular file
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, false, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            false,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(
             result.is_ok(),
             "emit_plugin should succeed when file is skipped: {:?}",
@@ -4110,8 +4737,14 @@ mod tests {
             metadata: ArtifactMetadata::default(),
         };
 
-        let result =
-            emit_package_plugin("bundle", &[artifact1, artifact2], Path::new("/ai"), false, &fs);
+        let result = emit_package_plugin(
+            "bundle",
+            &[artifact1, artifact2],
+            Path::new("/ai"),
+            false,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok(), "emit_package_plugin should succeed: {:?}", result.err());
         let actions = result.unwrap();
         // Only one PluginCreated action should be emitted despite two artifacts,
@@ -4174,7 +4807,15 @@ mod tests {
             metadata: ArtifactMetadata::default(),
         };
 
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, false, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            false,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok(), "emit_plugin should return Ok even for unsafe names");
         let (name, actions) = result.ok().unwrap_or_else(|| ("".to_string(), Vec::new()));
         assert_eq!(name, "..");
@@ -4194,7 +4835,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_mcp_artifact();
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_err(), "should fail when .mcp.json write is denied");
     }
 
@@ -4210,7 +4859,15 @@ mod tests {
         let existing = HashSet::new();
         let mut counter = 0;
         let artifact = make_lsp_artifact();
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_err(), "should fail when lsp.json write is denied");
     }
 
@@ -4273,7 +4930,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, false, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            false,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok(), "emit_plugin should succeed with shallow hook source: {result:?}");
         // The script is copied to /ai/shallow-hook/scripts/run.sh
         assert!(
@@ -4289,9 +4954,10 @@ mod tests {
         // reserved segments, the function returns a Skipped action without writing files.
         let fs = MockFs::new();
         let artifact = make_skill_artifact();
-        let result = emit_plugin_with_name(&artifact, "..", Path::new("/ai"), true, &fs)
-            .ok()
-            .unwrap_or_default();
+        let result =
+            emit_plugin_with_name(&artifact, "..", Path::new("/ai"), true, ".claude-plugin", &fs)
+                .ok()
+                .unwrap_or_default();
         assert!(result.iter().any(|a| matches!(a, Action::Skipped { .. })));
         assert!(fs.get_written(Path::new("/ai/../aipm.toml")).is_none());
     }
@@ -4304,9 +4970,16 @@ mod tests {
         let fs = MockFs::new();
         let mut artifact = make_skill_artifact();
         artifact.name = "a/b".to_string();
-        let result = emit_plugin_with_name(&artifact, "safe-plugin", Path::new("/ai"), true, &fs)
-            .ok()
-            .unwrap_or_default();
+        let result = emit_plugin_with_name(
+            &artifact,
+            "safe-plugin",
+            Path::new("/ai"),
+            true,
+            ".claude-plugin",
+            &fs,
+        )
+        .ok()
+        .unwrap_or_default();
         assert!(result.iter().any(|a| matches!(a, Action::Skipped { .. })));
         assert!(fs.get_written(Path::new("/ai/safe-plugin/aipm.toml")).is_none());
     }
@@ -4343,7 +5016,15 @@ mod tests {
 
         let existing = HashSet::new();
         let mut counter = 0;
-        let result = emit_plugin(&artifact, Path::new("/ai"), &existing, &mut counter, true, &fs);
+        let result = emit_plugin(
+            &artifact,
+            Path::new("/ai"),
+            &existing,
+            &mut counter,
+            true,
+            ".claude-plugin",
+            &fs,
+        );
         assert!(result.is_ok());
         // scripts/helper.sh is in scripts/ but not referenced → it must be copied
         assert!(fs.get_written(Path::new("/ai/deploy/skills/deploy/scripts/helper.sh")).is_some());

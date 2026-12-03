@@ -14,10 +14,9 @@ fn aipm() -> assert_cmd::Command {
 
 /// Set up a workspace with marketplace (runs `aipm init`).
 ///
-/// Per #850 the marketplace path is engine-aware. `aipm migrate` still
-/// hardcodes `.ai/.claude-plugin/marketplace.json` for plugin
-/// registration, so the helper inits with `--engine claude` to ensure
-/// that file exists.
+/// Per #850 the marketplace path is engine-aware. The migrate registrar
+/// auto-creates marketplace.json when missing, so this uses `--engine claude`
+/// for the standard Claude-source test layout.
 fn init_workspace(dir: &std::path::Path) {
     aipm().args(["init", "--engine", "claude", &dir.display().to_string()]).assert().success();
 }
@@ -903,4 +902,82 @@ fn migrate_dependency_script_with_relative_ref() {
         dir.join(".ai/deploy/scripts/deploy.sh").exists(),
         "dependency script should be migrated alongside skill"
     );
+}
+
+// =========================================================================
+// Scenario: Copilot-source migrate writes to .plugin/ metadata dir
+// =========================================================================
+
+/// Create a skill at `.github/copilot/skills/<name>/SKILL.md`.
+fn create_copilot_skill(dir: &std::path::Path, name: &str, content: &str) {
+    let skill_dir = dir.join(".github").join("copilot").join("skills").join(name);
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    std::fs::write(skill_dir.join("SKILL.md"), content).unwrap();
+}
+
+#[test]
+fn migrate_copilot_source_writes_plugin_json_under_dot_plugin() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let dir = tmp.path().join("copilot-project");
+    init_workspace(&dir);
+
+    create_copilot_skill(
+        &dir,
+        "deploy",
+        "---\nname: deploy\ndescription: Deploy the app\n---\nDeploy instructions",
+    );
+
+    aipm().args(["migrate", "--source", ".github", &dir.display().to_string()]).assert().success();
+
+    let plugin_json_path = dir.join(".ai/deploy/.plugin/plugin.json");
+    assert!(plugin_json_path.exists(), ".plugin/plugin.json should exist for Copilot source");
+
+    let claude_plugin_path = dir.join(".ai/deploy/.claude-plugin/plugin.json");
+    assert!(
+        !claude_plugin_path.exists(),
+        ".claude-plugin/ should NOT be created for Copilot source"
+    );
+}
+
+#[test]
+fn migrate_copilot_source_writes_marketplace_under_dot_plugin() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let dir = tmp.path().join("copilot-mkt");
+    init_workspace(&dir);
+
+    create_copilot_skill(
+        &dir,
+        "lint",
+        "---\nname: lint\ndescription: Lint the code\n---\nLint instructions",
+    );
+
+    aipm().args(["migrate", "--source", ".github", &dir.display().to_string()]).assert().success();
+
+    let marketplace_path = dir.join(".ai/.plugin/marketplace.json");
+    assert!(
+        marketplace_path.exists(),
+        ".plugin/marketplace.json should be auto-created for Copilot source"
+    );
+
+    let content = std::fs::read_to_string(&marketplace_path).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&content).unwrap();
+    let plugins = parsed["plugins"].as_array().unwrap();
+    assert!(plugins.iter().any(|p| p["name"] == "lint"), "lint should be in marketplace.json");
+}
+
+#[test]
+fn migrate_claude_source_still_uses_claude_plugin_dir() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let dir = tmp.path().join("claude-project");
+    init_workspace(&dir);
+
+    create_skill(&dir, "deploy", "---\nname: deploy\ndescription: Deploy\n---\nDeploy");
+
+    aipm().args(["migrate", "--source", ".claude", &dir.display().to_string()]).assert().success();
+
+    let plugin_json_path = dir.join(".ai/deploy/.claude-plugin/plugin.json");
+    assert!(plugin_json_path.exists(), ".claude-plugin/plugin.json should exist for Claude source");
+
+    let dot_plugin_path = dir.join(".ai/deploy/.plugin/plugin.json");
+    assert!(!dot_plugin_path.exists(), ".plugin/ should NOT be created for Claude source");
 }

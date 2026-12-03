@@ -245,6 +245,7 @@ fn build_plugin_plans(
     let mut handled_roots: HashSet<PathBuf> = HashSet::new();
 
     for src in sources {
+        let metadata_dir = super::metadata_dir_for_source_type(&src.source_type).to_string();
         handled_roots.insert(src.source_dir.clone());
         let mut artifacts = adapter_artifacts.get(&src.source_dir).cloned().unwrap_or_default();
 
@@ -272,6 +273,7 @@ fn build_plugin_plans(
                 is_package_scoped: true,
                 source_dir: src.source_dir.clone(),
                 other_files,
+                metadata_dir,
             });
         } else {
             // Root-level: each artifact becomes its own plugin.
@@ -286,6 +288,7 @@ fn build_plugin_plans(
                     is_package_scoped: false,
                     source_dir: source_dir.clone(),
                     other_files: Vec::new(),
+                    metadata_dir: metadata_dir.clone(),
                 })
                 .collect();
             if let Some(first) = per_artifact.first_mut() {
@@ -317,6 +320,7 @@ fn build_plugin_plans(
                 is_package_scoped: false,
                 source_dir: source_dir.clone(),
                 other_files: Vec::new(),
+                metadata_dir: ".claude-plugin".to_string(),
             })
             .collect();
         if let Some(first) = per_artifact.first_mut() {
@@ -354,7 +358,8 @@ fn emit_and_register(
     }
 
     let mut all_actions = rename_actions;
-    let mut registered_entries: Vec<PluginEntry> = Vec::new();
+    let mut entries_by_metadata_dir: std::collections::BTreeMap<String, Vec<PluginEntry>> =
+        std::collections::BTreeMap::new();
 
     for (plan, final_name) in &resolved {
         let mut emit_actions = Vec::new();
@@ -364,11 +369,17 @@ fn emit_and_register(
                 &plan.artifacts,
                 ai_dir,
                 manifest,
+                &plan.metadata_dir,
                 fs,
             )?);
         } else if let Some(artifact) = plan.artifacts.first() {
             emit_actions.extend(emitter::emit_plugin_with_name(
-                artifact, final_name, ai_dir, manifest, fs,
+                artifact,
+                final_name,
+                ai_dir,
+                manifest,
+                &plan.metadata_dir,
+                fs,
             )?);
         }
 
@@ -380,12 +391,19 @@ fn emit_and_register(
         all_actions.extend(emit_actions);
 
         let description = plan.artifacts.first().and_then(|a| a.metadata.description.clone());
-        registered_entries.push(PluginEntry { name: final_name.clone(), description });
+        entries_by_metadata_dir
+            .entry(plan.metadata_dir.clone())
+            .or_default()
+            .push(PluginEntry { name: final_name.clone(), description });
     }
 
-    registrar::register_plugins(ai_dir, &registered_entries, fs)?;
-    for entry in &registered_entries {
-        all_actions.push(Action::MarketplaceRegistered { name: entry.name.clone() });
+    for (meta_dir, entries) in &entries_by_metadata_dir {
+        registrar::register_plugins(ai_dir, meta_dir, entries, fs)?;
+    }
+    for entries in entries_by_metadata_dir.values() {
+        for entry in entries {
+            all_actions.push(Action::MarketplaceRegistered { name: entry.name.clone() });
+        }
     }
 
     Ok(Outcome {
@@ -1182,6 +1200,7 @@ mod tests {
             is_package_scoped: false,
             source_dir: root.to_path_buf(),
             other_files: vec![],
+            metadata_dir: ".claude-plugin".to_string(),
         };
         let discovered = crate::discovery::DiscoveredSet::default();
         let outcome = emit_and_register(vec![plan], &ai_dir, false, &discovered, &Real)

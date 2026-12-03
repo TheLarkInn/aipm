@@ -37,10 +37,8 @@ pub fn generate_report<S: BuildHasher>(
     let extensions: Vec<_> =
         artifacts.iter().filter(|a| a.kind == ArtifactKind::Extension).collect();
 
-    let mut rename_counter = 0u32;
     let mut used_names: HashSet<String> = existing_plugins.iter().cloned().collect();
-    let mut total_conflicts = 0u32;
-    let mut total_hooks = 0u32;
+    let mut counters = ArtifactCounters { rename: 0, conflicts: 0, hooks: 0 };
 
     let sections: &[(&str, &[&Artifact])] = &[
         ("Skills", &skills),
@@ -61,10 +59,9 @@ pub fn generate_report<S: BuildHasher>(
                     &mut report,
                     artifact,
                     &mut used_names,
-                    &mut rename_counter,
-                    &mut total_conflicts,
-                    &mut total_hooks,
+                    &mut counters,
                     manifest,
+                    super::metadata_dir_for_source_type(source_name),
                 );
             }
         }
@@ -80,8 +77,8 @@ pub fn generate_report<S: BuildHasher>(
     let _ = writeln!(report, "|--------|-------|");
     let _ = writeln!(report, "| Plugins to create | {} |", artifacts.len());
     let _ = writeln!(report, "| Marketplace entries to add | {} |", artifacts.len());
-    let _ = writeln!(report, "| Name conflicts (auto-renamed) | {total_conflicts} |");
-    let _ = writeln!(report, "| Hooks to extract | {total_hooks} |");
+    let _ = writeln!(report, "| Name conflicts (auto-renamed) | {} |", counters.conflicts);
+    let _ = writeln!(report, "| Hooks to extract | {} |", counters.hooks);
     if !other_files.is_empty() {
         let _ = writeln!(report, "| Other files | {} |", other_files.len());
     }
@@ -351,25 +348,29 @@ fn component_path(artifact: &Artifact) -> String {
         ArtifactKind::Extension => format!("extensions/{}/", artifact.name),
     }
 }
+struct ArtifactCounters {
+    rename: u32,
+    conflicts: u32,
+    hooks: u32,
+}
 
 /// Write a section for a single artifact in the dry-run report.
 fn write_artifact_section(
     report: &mut String,
     artifact: &Artifact,
     used_names: &mut HashSet<String>,
-    rename_counter: &mut u32,
-    total_conflicts: &mut u32,
-    total_hooks: &mut u32,
+    counters: &mut ArtifactCounters,
     manifest: bool,
+    metadata_dir: &str,
 ) {
     let _ = writeln!(report, "### {}\n", artifact.name);
     let _ = writeln!(report, "- **Source:** {}", artifact.source_path.display());
 
     // Resolve name for display
     let (target_name, conflict) = if used_names.contains(&artifact.name) {
-        *rename_counter += 1;
-        *total_conflicts += 1;
-        let new_name = format!("{}-renamed-{rename_counter}", artifact.name);
+        counters.rename += 1;
+        counters.conflicts += 1;
+        let new_name = format!("{}-renamed-{}", artifact.name, counters.rename);
         (new_name.clone(), Some(new_name))
     } else {
         (artifact.name.clone(), None)
@@ -397,7 +398,7 @@ fn write_artifact_section(
     } else {
         let _ = writeln!(report, "  - No aipm.toml (pass --manifest to generate)");
     }
-    let _ = writeln!(report, "  - New .claude-plugin/plugin.json");
+    let _ = writeln!(report, "  - New {metadata_dir}/plugin.json");
 
     // Marketplace entry
     let _ = writeln!(report, "- **marketplace.json:** append entry \"{target_name}\"");
@@ -413,7 +414,7 @@ fn write_artifact_section(
     // Hooks
     let has_hooks = artifact.metadata.hooks.is_some();
     if has_hooks {
-        *total_hooks += 1;
+        counters.hooks += 1;
     }
     let _ = writeln!(report, "- **Hooks extracted:** {}", if has_hooks { "yes" } else { "no" });
 
@@ -561,6 +562,7 @@ mod tests {
                 is_package_scoped: false,
                 source_dir: PathBuf::from("/project/.claude"),
                 other_files: Vec::new(),
+                metadata_dir: ".claude-plugin".to_string(),
             },
             PluginPlan {
                 name: "auth".to_string(),
@@ -571,6 +573,7 @@ mod tests {
                 is_package_scoped: true,
                 source_dir: PathBuf::from("/project/packages/auth/.claude"),
                 other_files: Vec::new(),
+                metadata_dir: ".claude-plugin".to_string(),
             },
         ];
 
@@ -601,6 +604,7 @@ mod tests {
             is_package_scoped: true,
             source_dir: PathBuf::from("/project/packages/auth/.claude"),
             other_files: Vec::new(),
+            metadata_dir: ".claude-plugin".to_string(),
         }];
 
         let mut existing = HashSet::new();
@@ -628,6 +632,7 @@ mod tests {
             is_package_scoped: true,
             source_dir: PathBuf::from("/project/packages/auth/.claude"),
             other_files: Vec::new(),
+            metadata_dir: ".claude-plugin".to_string(),
         }];
 
         let mut existing = HashSet::new();
@@ -665,6 +670,7 @@ mod tests {
             is_package_scoped: true,
             source_dir: PathBuf::from("/project/packages/api/.claude"),
             other_files: Vec::new(),
+            metadata_dir: ".claude-plugin".to_string(),
         }];
 
         let existing = HashSet::new();
@@ -767,6 +773,7 @@ mod tests {
                 is_package_scoped: false,
                 source_dir: PathBuf::from("/project/.claude"),
                 other_files: Vec::new(),
+                metadata_dir: ".claude-plugin".to_string(),
             },
             PluginPlan {
                 name: "mcp".to_string(),
@@ -774,6 +781,7 @@ mod tests {
                 is_package_scoped: false,
                 source_dir: PathBuf::from("/project/.claude"),
                 other_files: Vec::new(),
+                metadata_dir: ".claude-plugin".to_string(),
             },
         ];
 
@@ -805,6 +813,7 @@ mod tests {
             is_package_scoped: true,
             source_dir: PathBuf::from("/project/packages/auth/.claude"),
             other_files: Vec::new(),
+            metadata_dir: ".claude-plugin".to_string(),
         }];
 
         let existing = HashSet::new();
@@ -864,6 +873,7 @@ mod tests {
             is_package_scoped: false,
             source_dir,
             other_files: Vec::new(),
+            metadata_dir: ".claude-plugin".to_string(),
         }];
 
         let existing = HashSet::new();
@@ -916,6 +926,7 @@ mod tests {
             is_package_scoped: false,
             source_dir: PathBuf::from("/project/.claude"),
             other_files: Vec::new(),
+            metadata_dir: ".claude-plugin".to_string(),
         }];
 
         let existing = HashSet::new();
@@ -1117,6 +1128,7 @@ mod tests {
                 associated_artifact: Some("deploy".to_string()),
                 is_external: false,
             }],
+            metadata_dir: ".claude-plugin".to_string(),
         }];
 
         let existing = HashSet::new();
@@ -1151,6 +1163,7 @@ mod tests {
             is_package_scoped: false,
             source_dir: PathBuf::from("/project/.claude"),
             other_files: Vec::new(),
+            metadata_dir: ".claude-plugin".to_string(),
         }];
 
         let existing = HashSet::new();
