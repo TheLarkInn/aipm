@@ -157,6 +157,24 @@ mod tests {
     }
 
     #[test]
+    fn conflict_error_with_only_new_chain() {
+        let err = Error::Conflict(Box::new(ConflictDetail {
+            name: "util".to_string(),
+            existing_req: "1.0.0".to_string(),
+            existing_source: "a".to_string(),
+            new_req: "=2.0.0".to_string(),
+            new_source: "b".to_string(),
+            existing_chain: vec![],
+            new_chain: vec!["root".to_string(), "b".to_string()],
+        }));
+
+        let msg = err.to_string();
+        assert!(msg.contains("dependency chains:"));
+        assert!(msg.contains("root -> b -> util"));
+        assert!(!msg.contains("a -> util"));
+    }
+
+    #[test]
     fn conflict_error_with_chains() {
         let err = Error::Conflict(Box::new(ConflictDetail {
             name: "common-util".to_string(),
