@@ -151,4 +151,34 @@ mod tests {
         assert!(r.is_ok());
         assert!(result.fixed.is_empty());
     }
+
+    #[test]
+    fn fix_skill_name_frontmatter_without_name_field() {
+        let mut fs = MockFs::new();
+        let path = std::path::PathBuf::from(".ai/p/skills/s/SKILL.md");
+        fs.exists.insert(path.clone());
+        fs.files.insert(path.clone(), "---\ntitle: hello\n---\nbody\n".to_string());
+
+        let mut result = Outcome::default();
+        let r = fix_skill_name(&path, &fs, &mut result);
+        assert!(r.is_ok());
+        assert!(result.fixed.is_empty());
+    }
+
+    #[test]
+    fn fix_skill_name_long_name_no_trailing_newline() {
+        let mut fs = MockFs::new();
+        let path = std::path::PathBuf::from(".ai/p/skills/s/SKILL.md");
+        let long_name = "b".repeat(65);
+        fs.exists.insert(path.clone());
+        fs.files.insert(path.clone(), format!("---\nname: {long_name}\n---\nbody"));
+
+        let mut result = Outcome::default();
+        let r = fix_skill_name(&path, &fs, &mut result);
+        assert!(r.is_ok());
+        assert_eq!(result.fixed.len(), 1);
+        let first = result.fixed.first();
+        assert!(first.is_some());
+        assert!(first.map_or(false, |f| f.description.contains("truncated")));
+    }
 }

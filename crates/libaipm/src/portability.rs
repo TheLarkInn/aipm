@@ -111,12 +111,10 @@ pub fn simulate_install(_stack: TechStack, plugin_name: &str) -> InstallResult {
 pub fn has_nodejs_artifacts(files: &[String]) -> bool {
     files.iter().any(|f| {
         let p = Path::new(f);
-        let has_component = p.components().any(|c| {
-            let s = c.as_os_str().to_string_lossy();
-            s == "node_modules" || s == "package-lock.json" || s == "package.json"
-        });
+        let in_node_modules =
+            p.components().any(|c| c.as_os_str().to_string_lossy() == "node_modules");
         let name = p.file_name().map_or_else(Default::default, |n| n.to_string_lossy());
-        has_component || name == "package.json" || name == "package-lock.json"
+        in_node_modules || name == "package.json" || name == "package-lock.json"
     })
 }
 
@@ -511,5 +509,12 @@ mod branch_coverage_tests {
         let result = validate_adapter_entries(&manifest, Path::new("/nonexistent/base"));
         assert!(result.is_err());
         assert_eq!(result.err().unwrap_or_default(), vec!["adapters/python_adapter.py"]);
+    }
+
+    #[test]
+    fn validate_adapter_entries_no_adapters() {
+        let manifest = Manifest { adapters: None, ..Manifest::default() };
+        let result = validate_adapter_entries(&manifest, Path::new("/any"));
+        assert_eq!(result, Ok(Vec::new()));
     }
 }
