@@ -2133,4 +2133,65 @@ mod tests {
         assert!(common.features.contains("feat-a"), "expected feat-a, got {:?}", common.features);
         assert!(common.features.contains("feat-b"), "expected feat-b, got {:?}", common.features);
     }
+
+    #[test]
+    fn merge_features_skips_optional_dep_already_activated() {
+        // "a" activates "extra" (dep:heavy); "b" later adds "extra2" (also dep:heavy).
+        // The merge sees heavy already in the package's dependencies and skips it.
+        let mut plugin_features = BTreeMap::new();
+        plugin_features.insert("extra".to_string(), vec!["dep:heavy".to_string()]);
+        plugin_features.insert("extra2".to_string(), vec!["dep:heavy".to_string()]);
+        let consumer = |name: &str, feat: &str| VersionEntry {
+            name: name.to_string(),
+            vers: "1.0.0".to_string(),
+            deps: vec![DepEntry {
+                name: "plugin".to_string(),
+                req: "^1.0".to_string(),
+                features: vec![feat.to_string()],
+                optional: false,
+                default_features: true,
+            }],
+            cksum: format!("sha512-{name}"),
+            features: BTreeMap::new(),
+            yanked: false,
+        };
+        let mut packages = BTreeMap::new();
+        packages.insert("a".to_string(), vec![consumer("a", "extra")]);
+        packages.insert("b".to_string(), vec![consumer("b", "extra2")]);
+        packages.insert(
+            "plugin".to_string(),
+            vec![VersionEntry {
+                name: "plugin".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "heavy".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec![],
+                    optional: true,
+                    default_features: true,
+                }],
+                cksum: "sha512-plugin".to_string(),
+                features: plugin_features,
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "heavy".to_string(),
+            vec![VersionEntry {
+                name: "heavy".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![],
+                cksum: "sha512-heavy".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        let registry = MockRegistry { packages };
+        let root_deps = vec![root_dep("a", "^1.0"), root_dep("b", "^1.0")];
+        let res = resolve(&root_deps, &BTreeMap::new(), &registry).expect("should resolve");
+        let plugin = res.packages.iter().find(|p| p.name == "plugin").expect("plugin present");
+        assert!(plugin.features.contains("extra") && plugin.features.contains("extra2"));
+        assert_eq!(plugin.dependencies.iter().filter(|d| *d == "heavy").count(), 1);
+        assert_eq!(res.packages.iter().filter(|p| p.name == "heavy").count(), 1);
+    }
 }
