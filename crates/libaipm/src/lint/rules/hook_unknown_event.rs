@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use libaipm_engine_spec::{is_valid_event, Engine, HOOK_EVENTS_BY_ENGINE};
+use libaipm_engine_spec::{is_valid_event, Engine, HookEventStatic, HOOK_EVENTS_BY_ENGINE};
 
 use crate::fs::Fs;
 use crate::lint::diagnostic::{Diagnostic, Severity};
@@ -14,10 +14,10 @@ use crate::lint::Error;
 
 use super::locate_json_key;
 
-/// Collect all canonical event names across all engines (deduplicated, sorted).
-fn collect_valid_event_names() -> Vec<&'static str> {
+/// Collect canonical event names from the given engine-event table (deduplicated, sorted).
+fn collect_event_names_from(table: &[(Engine, &[HookEventStatic])]) -> Vec<&'static str> {
     let mut names: Vec<&'static str> = Vec::new();
-    for &(_, events) in HOOK_EVENTS_BY_ENGINE {
+    for &(_, events) in table {
         for he in events {
             if !names.contains(&he.name) {
                 names.push(he.name);
@@ -26,6 +26,11 @@ fn collect_valid_event_names() -> Vec<&'static str> {
     }
     names.sort_unstable();
     names
+}
+
+/// Collect all canonical event names across all engines (deduplicated, sorted).
+fn collect_valid_event_names() -> Vec<&'static str> {
+    collect_event_names_from(HOOK_EVENTS_BY_ENGINE)
 }
 
 /// Checks that hook event names are valid.
@@ -164,7 +169,7 @@ mod tests {
         let help = diags[0].help_text.as_deref().unwrap_or("");
         assert!(help.contains("valid events:"), "help_text should list valid events");
         assert!(
-            help.contains("PreToolUse") || help.contains("preToolUse"),
+            help.contains("PreToolUse"),
             "help_text should contain at least one known event name"
         );
     }
@@ -225,5 +230,17 @@ mod tests {
         let mut sorted = names.clone();
         sorted.sort_unstable();
         assert_eq!(names, sorted, "valid event names should be sorted");
+    }
+
+    #[test]
+    fn collect_event_names_from_deduplicates() {
+        static SHARED: HookEventStatic =
+            HookEventStatic { name: "SharedEvent", aliases: &[], deprecated: false, notes: None };
+        static UNIQUE: HookEventStatic =
+            HookEventStatic { name: "UniqueEvent", aliases: &[], deprecated: false, notes: None };
+        let table: &[(Engine, &[HookEventStatic])] =
+            &[(Engine::Claude, &[SHARED, UNIQUE]), (Engine::Copilot, &[SHARED])];
+        let names = collect_event_names_from(table);
+        assert_eq!(names, vec!["SharedEvent", "UniqueEvent"]);
     }
 }
