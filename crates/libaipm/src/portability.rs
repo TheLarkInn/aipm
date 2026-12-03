@@ -518,3 +518,59 @@ mod branch_coverage_tests {
         assert_eq!(result, Ok(Vec::new()));
     }
 }
+
+#[cfg(test)]
+mod missing_branch_tests {
+    use super::*;
+    use crate::cache;
+    use crate::manifest::types::{AdapterEntry, Manifest};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn install_offline_found_in_cache() {
+        let tmp = tempfile::TempDir::new().map_err(|e| format!("{e}"));
+        assert!(tmp.is_ok());
+        let binding = tmp.as_ref().map_err(|e| e.as_str());
+        let dir = binding.map_or_else(|_| Path::new(""), |d| d.path());
+        let c = cache::Cache::with_root(dir.to_path_buf(), cache::Policy::Auto);
+
+        // Create a source dir to put into the cache
+        let src_tmp = tempfile::TempDir::new().map_err(|e| format!("{e}"));
+        assert!(src_tmp.is_ok());
+        let src_binding = src_tmp.as_ref().map_err(|e| e.as_str());
+        let src_dir = src_binding.map_or_else(|_| Path::new(""), |d| d.path());
+
+        let put_result = c.put("my-plugin", src_dir, None);
+        assert!(put_result.is_ok());
+
+        let packages = vec!["my-plugin".to_string()];
+        let result = install_offline(&c, &packages);
+        assert!(result.success);
+        assert_eq!(result.installed_from_cache, vec!["my-plugin"]);
+        assert!(result.missing.is_empty());
+    }
+
+    #[test]
+    fn validate_adapter_entries_existing_files() {
+        let tmp = tempfile::TempDir::new().map_err(|e| format!("{e}"));
+        assert!(tmp.is_ok());
+        let binding = tmp.as_ref().map_err(|e| e.as_str());
+        let base_dir = binding.map_or_else(|_| Path::new(""), |d| d.path());
+
+        // Create the adapter file
+        let adapter_dir = base_dir.join("adapters");
+        std::fs::create_dir_all(&adapter_dir).ok();
+        std::fs::write(adapter_dir.join("node_adapter.js"), "// adapter").ok();
+
+        let mut adapters = BTreeMap::new();
+        adapters.insert(
+            "node".to_string(),
+            AdapterEntry { entry: "adapters/node_adapter.js".to_string() },
+        );
+        let manifest = Manifest { adapters: Some(adapters), ..Manifest::default() };
+        let result = validate_adapter_entries(&manifest, base_dir);
+        assert!(result.is_ok());
+        let valid = result.unwrap_or_default();
+        assert_eq!(valid, vec!["node"]);
+    }
+}
