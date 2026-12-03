@@ -808,6 +808,23 @@ mod tests {
     }
 
     #[test]
+    fn detect_cycle_skips_already_visited_nodes_in_diamond() {
+        // x -> y, z; y -> w; z -> w; a -> x. Edge a -> x is recorded after x's
+        // diamond is resolved, so cycle detection from x reaches w twice.
+        let mut reg = MockRegistry::new();
+        reg.add_package("x", vec![("1.0.0", vec![dep("y", "^1.0"), dep("z", "^1.0")])]);
+        reg.add_package("y", vec![("1.0.0", vec![dep("w", "^1.0")])]);
+        reg.add_package("z", vec![("1.0.0", vec![dep("w", "^1.0")])]);
+        reg.add_package("w", vec![("1.0.0", vec![])]);
+        reg.add_package("a", vec![("1.0.0", vec![dep("x", "^1.0")])]);
+
+        let deps = vec![root_dep("a", "^1.0"), root_dep("x", "^1.0")];
+        let result = resolve(&deps, &BTreeMap::new(), &reg);
+
+        assert!(result.is_ok_and(|r| r.packages.len() == 5));
+    }
+
+    #[test]
     fn resolve_respects_lockfile_pins() {
         let mut reg = MockRegistry::new();
         reg.add_package("foo", vec![("1.0.0", vec![]), ("1.1.0", vec![])]);
