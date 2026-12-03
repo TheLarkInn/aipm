@@ -280,6 +280,21 @@ pub struct PluginPlan {
     pub source_dir: PathBuf,
     /// Files not claimed by any detector in this source directory.
     pub other_files: Vec<OtherFile>,
+    /// Engine-appropriate metadata subdirectory name (e.g. `.claude-plugin` or `.plugin`).
+    pub metadata_dir: String,
+}
+
+/// Infer the per-plugin metadata subdirectory from the migrate source type.
+///
+/// A `.github` source (Copilot engine) uses `.plugin/`; every other source
+/// keeps the default `.claude-plugin/`.
+#[must_use]
+pub fn metadata_dir_for_source_type(source_type: &str) -> &'static str {
+    if source_type == libaipm_engine_spec::generated::paths::GITHUB_DOT {
+        ".plugin"
+    } else {
+        ".claude-plugin"
+    }
 }
 
 /// Run the migration pipeline.
@@ -1071,5 +1086,21 @@ mod tests {
             outcome.actions.iter().any(|a| matches!(a, Action::OtherFileMigrated { .. })),
             "expected OtherFileMigrated action"
         );
+    }
+
+    #[test]
+    fn metadata_dir_for_github_source_returns_plugin() {
+        assert_eq!(metadata_dir_for_source_type(".github"), ".plugin");
+    }
+
+    #[test]
+    fn metadata_dir_for_claude_source_returns_claude_plugin() {
+        assert_eq!(metadata_dir_for_source_type(".claude"), ".claude-plugin");
+    }
+
+    #[test]
+    fn metadata_dir_for_unknown_source_returns_claude_plugin() {
+        assert_eq!(metadata_dir_for_source_type("unknown"), ".claude-plugin");
+        assert_eq!(metadata_dir_for_source_type(""), ".claude-plugin");
     }
 }

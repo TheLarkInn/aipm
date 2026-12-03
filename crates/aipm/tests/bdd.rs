@@ -1100,12 +1100,23 @@ async fn then_file_not_contains(
 
 #[then(expr = "the marketplace.json in {string} contains plugin {string}")]
 async fn then_marketplace_contains_plugin(world: &mut AipmWorld, dir: String, name: String) {
-    let path = world.dir_path(&dir).join(".ai/.claude-plugin/marketplace.json");
-    let content = std::fs::read_to_string(&path).expect("read marketplace.json");
-    let json: serde_json::Value = serde_json::from_str(&content).expect("parse marketplace.json");
-    let plugins = json["plugins"].as_array().expect("plugins array");
-    let found = plugins.iter().any(|p| p["name"] == name);
-    assert!(found, "expected plugin '{name}' in marketplace.json\ngot: {content}");
+    let base = world.dir_path(&dir).join(".ai");
+    let candidates =
+        [base.join(".plugin/marketplace.json"), base.join(".claude-plugin/marketplace.json")];
+    let mut found_in_any = false;
+    for path in &candidates {
+        if let Ok(content) = std::fs::read_to_string(path) {
+            if let Ok(json) = serde_json::from_str::<serde_json::Value>(&content) {
+                if let Some(plugins) = json["plugins"].as_array() {
+                    if plugins.iter().any(|p| p["name"] == name) {
+                        found_in_any = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    assert!(found_in_any, "expected plugin '{name}' in marketplace.json at one of {candidates:?}");
 }
 
 #[then(expr = "the output contains {string}")]
