@@ -464,3 +464,52 @@ mod tests {
         assert_eq!(supported_platforms().len(), 5);
     }
 }
+
+#[cfg(test)]
+mod branch_coverage_tests {
+    use super::*;
+    use crate::cache;
+    use crate::manifest::types::{AdapterEntry, Manifest};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn inspect_archive_file_without_extension_not_forbidden() {
+        let files = vec!["README".to_string(), "LICENSE".to_string()];
+        let result = inspect_archive(&files);
+        assert!(result.is_portable);
+        assert!(result.forbidden.is_empty());
+    }
+
+    #[test]
+    fn has_nodejs_artifacts_detects_package_lock_json() {
+        let files = vec!["package-lock.json".to_string()];
+        assert!(has_nodejs_artifacts(&files));
+    }
+
+    #[test]
+    fn install_offline_missing_packages() {
+        let tmp_dir = tempfile::TempDir::new().map_err(|e| format!("{e}"));
+        assert!(tmp_dir.is_ok());
+        let binding = tmp_dir.as_ref().map_err(|e| e.as_str());
+        let dir = binding.map_or_else(|_| Path::new(""), |d| d.path());
+        let c = cache::Cache::with_root(dir.to_path_buf(), cache::Policy::Auto);
+        let packages = vec!["nonexistent-plugin".to_string()];
+        let result = install_offline(&c, &packages);
+        assert!(!result.success);
+        assert_eq!(result.missing, vec!["nonexistent-plugin"]);
+        assert!(result.installed_from_cache.is_empty());
+    }
+
+    #[test]
+    fn validate_adapter_entries_missing_files() {
+        let mut adapters = BTreeMap::new();
+        adapters.insert(
+            "python".to_string(),
+            AdapterEntry { entry: "adapters/python_adapter.py".to_string() },
+        );
+        let manifest = Manifest { adapters: Some(adapters), ..Manifest::default() };
+        let result = validate_adapter_entries(&manifest, Path::new("/nonexistent/base"));
+        assert!(result.is_err());
+        assert_eq!(result.err().unwrap_or_default(), vec!["adapters/python_adapter.py"]);
+    }
+}
