@@ -30,6 +30,7 @@ pub mod path_security;
 pub mod platform;
 pub mod registry;
 pub mod resolver;
+pub mod reuse;
 pub mod security;
 pub mod spec;
 pub mod store;
