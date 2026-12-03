@@ -693,4 +693,49 @@ mod tests {
             resolve_catalog_ref("catalog:missing", "dep", &BTreeMap::new(), &BTreeMap::new());
         assert!(result.is_err());
     }
+
+    #[test]
+    fn filter_expr_bracket_without_closing() {
+        // Covers line 163 col 34: starts_with('[') && ends_with(']') — false branch
+        let result = FilterExpr::parse("[no-closing-bracket");
+        assert!(matches!(result, Ok(FilterExpr::NamePattern(_))));
+    }
+
+    #[test]
+    fn filter_expr_relative_parent_dir() {
+        // Covers line 173 col 35: starts_with("../") — true branch
+        let result = FilterExpr::parse("../parent/path");
+        assert!(matches!(result, Ok(FilterExpr::DirPath(_))));
+    }
+
+    #[test]
+    fn transitive_deps_diamond_graph() {
+        // Covers line 408 col 12 (visited.insert false) and line 411 col 24 (visited.contains true)
+        let mut graph = BTreeMap::new();
+        graph.insert("a".to_string(), vec!["b".to_string(), "c".to_string()]);
+        graph.insert("b".to_string(), vec!["d".to_string()]);
+        graph.insert("c".to_string(), vec!["d".to_string()]);
+        graph.insert("d".to_string(), vec![]);
+        let deps = transitive_deps("a", &graph);
+        assert!(deps.contains(&"a".to_string()));
+        assert!(deps.contains(&"b".to_string()));
+        assert!(deps.contains(&"c".to_string()));
+        assert!(deps.contains(&"d".to_string()));
+        assert_eq!(deps.len(), 4);
+    }
+
+    #[test]
+    fn transitive_dependents_unrelated_package() {
+        // Covers line 432 col 46: deps.iter().any(|d| dependents.contains(d)) — false branch
+        let mut graph = BTreeMap::new();
+        graph.insert("plugin-a".to_string(), vec!["shared".to_string()]);
+        graph.insert("plugin-b".to_string(), vec!["other".to_string()]);
+        graph.insert("shared".to_string(), vec![]);
+        graph.insert("other".to_string(), vec![]);
+        let dependents = transitive_dependents("shared", &graph);
+        assert!(dependents.contains(&"shared".to_string()));
+        assert!(dependents.contains(&"plugin-a".to_string()));
+        assert!(!dependents.contains(&"plugin-b".to_string()));
+        assert!(!dependents.contains(&"other".to_string()));
+    }
 }
