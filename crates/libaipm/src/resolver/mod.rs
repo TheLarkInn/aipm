@@ -1102,6 +1102,22 @@ mod tests {
     }
 
     #[test]
+    fn diamond_graph_revisit_is_not_a_cycle() {
+        // x -> {p, q} -> z forms a diamond; a later dependent on x makes cycle
+        // detection traverse z twice without finding a cycle.
+        let mut reg = MockRegistry::new();
+        reg.add_package("x", vec![("1.0.0", vec![dep("p", "^1.0"), dep("q", "^1.0")])]);
+        reg.add_package("p", vec![("1.0.0", vec![dep("z", "^1.0")])]);
+        reg.add_package("q", vec![("1.0.0", vec![dep("z", "^1.0")])]);
+        reg.add_package("z", vec![("1.0.0", vec![])]);
+        reg.add_package("w", vec![("1.0.0", vec![dep("x", "^1.0")])]);
+
+        let deps = vec![root_dep("w", "^1.0"), root_dep("x", "^1.0")];
+        let result = resolve(&deps, &BTreeMap::new(), &reg);
+        assert!(result.is_ok(), "diamond dependency must not be reported as a cycle");
+    }
+
+    #[test]
     fn cross_major_non_exact_coexists() {
         // Non-exact requirements at different majors should coexist.
         let mut reg = MockRegistry::new();
