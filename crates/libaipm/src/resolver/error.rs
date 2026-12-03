@@ -223,6 +223,16 @@ mod tests {
     }
 
     #[test]
+    fn build_chain_cyclic_sources_stop_at_iteration_limit() {
+        let mut source_map = std::collections::BTreeMap::new();
+        source_map.insert("pkg-a".to_string(), "pkg-b".to_string());
+        source_map.insert("pkg-b".to_string(), "pkg-a".to_string());
+
+        let chain = build_chain("pkg-a", &source_map);
+        assert_eq!(chain.len(), 100);
+    }
+
+    #[test]
     fn build_chain_missing_source_breaks() {
         // When source_map doesn't have the package, chain is empty
         let source_map = std::collections::BTreeMap::new();
