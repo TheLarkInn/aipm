@@ -8,6 +8,7 @@ pub mod config;
 pub mod error;
 pub mod git;
 pub mod index;
+pub mod yank;
 
 use std::collections::BTreeMap;
 
