@@ -24,6 +24,7 @@ pub mod make;
 pub mod manifest;
 pub mod marketplace;
 pub mod migrate;
+pub mod orchestration;
 pub mod path_security;
 pub mod platform;
 pub mod registry;
