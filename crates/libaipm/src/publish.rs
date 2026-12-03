@@ -235,4 +235,39 @@ mod tests {
             assert_eq!(c.max_points, 20);
         }
     }
+
+    #[test]
+    fn publish_returns_quality_issues_on_lint_warnings() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let root = tmp.path();
+
+        // SKILL.md without description triggers skill/missing-description (Warning)
+        let skill_dir = root.join(".ai").join("plugin").join("skills").join("default");
+        std::fs::create_dir_all(&skill_dir).expect("create skill dir");
+        let path = skill_dir.join("SKILL.md");
+        std::fs::write(path, "---\nname: test\n---\nbody").expect("write skill");
+
+        let result = publish(root, &crate::fs::Real);
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        assert!(matches!(err, Error::QualityIssues { .. }));
+    }
+
+    #[test]
+    fn compute_quality_score_has_license_md() {
+        let mut fs = MockFs::new();
+        let dir = std::path::PathBuf::from("/pkg");
+        fs.exists.insert(dir.join("LICENSE.md"));
+        let score = compute_quality_score(&dir, &fs);
+        assert!(score.criteria.iter().any(|c| c.id == "has license" && c.points == 20));
+    }
+
+    #[test]
+    fn compute_quality_score_has_readme_no_ext() {
+        let mut fs = MockFs::new();
+        let dir = std::path::PathBuf::from("/pkg");
+        fs.exists.insert(dir.join("README"));
+        let score = compute_quality_score(&dir, &fs);
+        assert!(score.criteria.iter().any(|c| c.id == "has readme" && c.points == 20));
+    }
 }
