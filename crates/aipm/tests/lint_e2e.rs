@@ -400,7 +400,7 @@ fn lint_config_severity_override() {
         .args(["lint", tmp.path().to_str().unwrap()])
         .assert()
         .failure()
-        .stdout(predicate::str::contains("error[skill/missing-description]"));
+        .stdout(predicate::str::contains("error skill/missing-description"));
 }
 
 // =========================================================================

@@ -565,6 +565,30 @@ mod tests {
         }
     }
 
+    struct FailingWriter;
+
+    impl Write for FailingWriter {
+        fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("write failed"))
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn text_reporter_propagates_diagnostic_write_error() {
+        let outcome = sample_outcome();
+        assert!(Text.report(&outcome, &mut FailingWriter).is_err());
+    }
+
+    #[test]
+    fn text_reporter_propagates_summary_write_error() {
+        let outcome = Outcome::default();
+        assert!(Text.report(&outcome, &mut FailingWriter).is_err());
+    }
+
     #[test]
     fn text_reporter_formats_diagnostics() {
         let outcome = sample_outcome();
