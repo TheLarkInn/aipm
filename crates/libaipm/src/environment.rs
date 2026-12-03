@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use crate::manifest::types::{Environment, EnvironmentVariables, VariableSpec};
+use crate::manifest::types::{Environment, EnvironmentVariables, HostDeclarations, VariableSpec};
 use crate::version::{Requirement, Version};
 
 // =========================================================================
@@ -61,7 +61,12 @@ pub enum FindingKind {
     Platform,
     /// A runtime version constraint (e.g. `node >= 18.0.0`).
     Runtime(String),
+    /// A host tool compatibility check (e.g. `claude`, `copilot`).
+    HostTool(String),
 }
+
+/// Known AI host tool names for validation.
+const KNOWN_HOSTS: &[&str] = &["claude", "copilot", "cursor", "windsurf"];
 
 /// Full report from checking all environment requirements.
 #[derive(Debug, Clone)]
@@ -110,6 +115,12 @@ pub trait SystemQuery {
 
     /// Returns the installed version of a runtime, or `None`.
     fn runtime_version(&self, runtime: &str) -> Option<String>;
+
+    /// Returns the active host tool identity (e.g. `"claude"`, `"copilot"`), or `None`.
+    fn host_identity(&self) -> Option<String>;
+
+    /// Returns the active host tool version, or `None`.
+    fn host_version(&self) -> Option<String>;
 }
 
 /// Real system query that checks the actual environment.
@@ -143,6 +154,14 @@ impl SystemQuery for RealSystem {
     fn runtime_version(&self, _runtime: &str) -> Option<String> {
         None
     }
+
+    fn host_identity(&self) -> Option<String> {
+        std::env::var("AIPM_HOST").ok()
+    }
+
+    fn host_version(&self) -> Option<String> {
+        std::env::var("AIPM_HOST_VERSION").ok()
+    }
 }
 
 // =========================================================================
@@ -161,6 +180,7 @@ pub fn check(env: &Environment, sys: &dyn SystemQuery) -> Report {
     check_platforms(env.platforms.as_deref(), sys, &mut findings);
     check_variables(env.variables.as_ref(), strict, sys, &mut findings);
     check_runtime(env.runtime.as_ref(), sys, &mut findings);
+    check_hosts(env.hosts.as_ref(), strict, sys, &mut findings);
 
     Report { findings }
 }
@@ -419,6 +439,106 @@ fn check_runtime(
 
 /// Normalize a version requirement string for display, inserting a space
 /// after comparison operators (e.g. `>=0.5.0` → `>= 0.5.0`).
+/// Check host tool compatibility declarations.
+fn check_hosts(
+    hosts: Option<&HostDeclarations>,
+    env_strict: bool,
+    sys: &dyn SystemQuery,
+    findings: &mut Vec<Finding>,
+) {
+    let Some(decl) = hosts else { return };
+    let strict = decl.strict.unwrap_or(env_strict);
+
+    for name in decl.entries.keys() {
+        if !KNOWN_HOSTS.contains(&name.as_str()) {
+            findings.push(Finding {
+                kind: FindingKind::HostTool(name.clone()),
+                severity: Severity::Warning,
+                message: format!("unrecognized host tool: {name}"),
+                suggestion: Some(format!("known hosts: {}", KNOWN_HOSTS.join(", "))),
+            });
+        }
+    }
+
+    let active_host = sys.host_identity();
+    let active_version = sys.host_version();
+
+    if let (Some(host), Some(ver_str)) = (&active_host, &active_version) {
+        if let Some(entry) = decl.entries.get(host.as_str()) {
+            let Ok(req) = Requirement::parse(&entry.version) else {
+                findings.push(Finding {
+                    kind: FindingKind::HostTool(host.clone()),
+                    severity: Severity::Error,
+                    message: format!(
+                        "invalid host version requirement for {host}: {}",
+                        entry.version
+                    ),
+                    suggestion: None,
+                });
+                return;
+            };
+
+            let Ok(ver) = Version::parse(ver_str) else {
+                findings.push(Finding {
+                    kind: FindingKind::HostTool(host.clone()),
+                    severity: Severity::Warning,
+                    message: format!("cannot parse host {host} version: {ver_str}"),
+                    suggestion: None,
+                });
+                return;
+            };
+
+            if req.matches(&ver) {
+                findings.push(Finding {
+                    kind: FindingKind::HostTool(host.clone()),
+                    severity: Severity::Ok,
+                    message: format!("host {host} {ver_str} satisfies {}", entry.version),
+                    suggestion: None,
+                });
+            } else {
+                let severity = if strict { Severity::Error } else { Severity::Warning };
+                findings.push(Finding {
+                    kind: FindingKind::HostTool(host.clone()),
+                    severity,
+                    message: format!(
+                        "host {host} version {ver_str} does not satisfy {}",
+                        entry.version
+                    ),
+                    suggestion: None,
+                });
+            }
+        }
+    }
+}
+
+/// Return the list of declared host names from host declarations.
+#[must_use]
+pub fn declared_hosts(hosts: Option<&HostDeclarations>) -> Vec<&str> {
+    hosts.map_or_else(Vec::new, |decl| decl.entries.keys().map(String::as_str).collect())
+}
+
+/// Return host compatibility metadata suitable for publish/registry indexing.
+#[must_use]
+pub fn host_metadata(hosts: Option<&HostDeclarations>) -> Vec<(&str, &str)> {
+    hosts.map_or_else(Vec::new, |decl| {
+        decl.entries.iter().map(|(name, entry)| (name.as_str(), entry.version.as_str())).collect()
+    })
+}
+
+/// Filter packages by host compatibility: a package is compatible with a host
+/// if it declares that host, or if it has no host declarations (host-agnostic).
+#[must_use]
+pub fn filter_by_host<'a>(
+    packages: &'a [(&'a str, Option<&'a HostDeclarations>)],
+    host: &str,
+) -> Vec<&'a str> {
+    packages
+        .iter()
+        .filter(|(_, hosts)| hosts.as_ref().is_none_or(|decl| decl.entries.contains_key(host)))
+        .map(|(name, _)| *name)
+        .collect()
+}
+
 fn format_req(req: &str) -> String {
     let mut result = String::with_capacity(req.len() + 2);
     let mut chars = req.chars().peekable();
@@ -470,6 +590,8 @@ mod tests {
         aipm_version: String,
         platform: String,
         runtimes: BTreeMap<String, String>,
+        host_name: Option<String>,
+        host_ver: Option<String>,
     }
 
     impl Default for FakeSystem {
@@ -480,6 +602,8 @@ mod tests {
                 aipm_version: "1.0.0".to_string(),
                 platform: "linux-x64".to_string(),
                 runtimes: BTreeMap::new(),
+                host_name: None,
+                host_ver: None,
             }
         }
     }
@@ -503,6 +627,14 @@ mod tests {
 
         fn runtime_version(&self, runtime: &str) -> Option<String> {
             self.runtimes.get(runtime).cloned()
+        }
+
+        fn host_identity(&self) -> Option<String> {
+            self.host_name.clone()
+        }
+
+        fn host_version(&self) -> Option<String> {
+            self.host_ver.clone()
         }
     }
 
@@ -913,5 +1045,230 @@ mod tests {
         let report = check(&env, &sys);
         // Not required and no default → still OK (falls through to _ arm)
         assert!(!report.has_warnings());
+    }
+
+    #[test]
+    fn check_hosts_valid_match() {
+        use crate::manifest::types::{HostDeclarations, HostEntry};
+        let mut entries = BTreeMap::new();
+        entries.insert("claude".to_string(), HostEntry { version: ">=4.0.0".to_string() });
+        let env = Environment {
+            hosts: Some(HostDeclarations { strict: None, entries }),
+            ..Environment::default()
+        };
+        let sys = FakeSystem {
+            host_name: Some("claude".to_string()),
+            host_ver: Some("4.1.0".to_string()),
+            ..FakeSystem::default()
+        };
+        let report = check(&env, &sys);
+        assert!(!report.has_errors());
+        assert!(!report.has_warnings());
+        assert!(report.findings.iter().any(|f| f.message.contains("satisfies")));
+    }
+
+    #[test]
+    fn check_hosts_version_mismatch_warns() {
+        use crate::manifest::types::{HostDeclarations, HostEntry};
+        let mut entries = BTreeMap::new();
+        entries.insert("claude".to_string(), HostEntry { version: ">=4.0.0".to_string() });
+        let env = Environment {
+            hosts: Some(HostDeclarations { strict: None, entries }),
+            ..Environment::default()
+        };
+        let sys = FakeSystem {
+            host_name: Some("claude".to_string()),
+            host_ver: Some("3.5.0".to_string()),
+            ..FakeSystem::default()
+        };
+        let report = check(&env, &sys);
+        assert!(report.has_warnings());
+        assert!(report.findings.iter().any(|f| f.message.contains("does not satisfy")));
+    }
+
+    #[test]
+    fn check_hosts_strict_errors() {
+        use crate::manifest::types::{HostDeclarations, HostEntry};
+        let mut entries = BTreeMap::new();
+        entries.insert("claude".to_string(), HostEntry { version: ">=4.0.0".to_string() });
+        let env = Environment {
+            hosts: Some(HostDeclarations { strict: Some(true), entries }),
+            ..Environment::default()
+        };
+        let sys = FakeSystem {
+            host_name: Some("claude".to_string()),
+            host_ver: Some("3.5.0".to_string()),
+            ..FakeSystem::default()
+        };
+        let report = check(&env, &sys);
+        assert!(report.has_errors());
+    }
+
+    #[test]
+    fn check_hosts_unrecognized_warns() {
+        use crate::manifest::types::{HostDeclarations, HostEntry};
+        let mut entries = BTreeMap::new();
+        entries.insert("unknown-editor".to_string(), HostEntry { version: ">=1.0.0".to_string() });
+        let env = Environment {
+            hosts: Some(HostDeclarations { strict: None, entries }),
+            ..Environment::default()
+        };
+        let sys = FakeSystem::default();
+        let report = check(&env, &sys);
+        assert!(report.has_warnings());
+        assert!(report.findings.iter().any(|f| f.message.contains("unrecognized host tool")));
+    }
+
+    #[test]
+    fn check_hosts_no_declarations() {
+        let env = Environment::default();
+        let sys = FakeSystem {
+            host_name: Some("claude".to_string()),
+            host_ver: Some("4.0.0".to_string()),
+            ..FakeSystem::default()
+        };
+        let report = check(&env, &sys);
+        let host_findings: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|f| matches!(&f.kind, FindingKind::HostTool(_)))
+            .collect();
+        assert!(host_findings.is_empty());
+    }
+
+    #[test]
+    fn check_hosts_wildcard_accepts_any() {
+        use crate::manifest::types::{HostDeclarations, HostEntry};
+        let mut entries = BTreeMap::new();
+        entries.insert("windsurf".to_string(), HostEntry { version: "*".to_string() });
+        let env = Environment {
+            hosts: Some(HostDeclarations { strict: None, entries }),
+            ..Environment::default()
+        };
+        let sys = FakeSystem {
+            host_name: Some("windsurf".to_string()),
+            host_ver: Some("0.1.0".to_string()),
+            ..FakeSystem::default()
+        };
+        let report = check(&env, &sys);
+        assert!(!report.has_errors());
+        assert!(!report.has_warnings());
+    }
+
+    #[test]
+    fn check_hosts_invalid_requirement() {
+        use crate::manifest::types::{HostDeclarations, HostEntry};
+        let mut entries = BTreeMap::new();
+        entries.insert("claude".to_string(), HostEntry { version: "???".to_string() });
+        let env = Environment {
+            hosts: Some(HostDeclarations { strict: None, entries }),
+            ..Environment::default()
+        };
+        let sys = FakeSystem {
+            host_name: Some("claude".to_string()),
+            host_ver: Some("4.0.0".to_string()),
+            ..FakeSystem::default()
+        };
+        let report = check(&env, &sys);
+        assert!(report.has_errors());
+        assert!(report
+            .findings
+            .iter()
+            .any(|f| f.message.contains("invalid host version requirement")));
+    }
+
+    #[test]
+    fn check_hosts_unparseable_version() {
+        use crate::manifest::types::{HostDeclarations, HostEntry};
+        let mut entries = BTreeMap::new();
+        entries.insert("claude".to_string(), HostEntry { version: ">=4.0.0".to_string() });
+        let env = Environment {
+            hosts: Some(HostDeclarations { strict: None, entries }),
+            ..Environment::default()
+        };
+        let sys = FakeSystem {
+            host_name: Some("claude".to_string()),
+            host_ver: Some("not-semver".to_string()),
+            ..FakeSystem::default()
+        };
+        let report = check(&env, &sys);
+        assert!(report.has_warnings());
+        assert!(report.findings.iter().any(|f| f.message.contains("cannot parse host")));
+    }
+
+    #[test]
+    fn declared_hosts_returns_names() {
+        use crate::manifest::types::{HostDeclarations, HostEntry};
+        let mut entries = BTreeMap::new();
+        entries.insert("claude".to_string(), HostEntry { version: ">=4.0.0".to_string() });
+        entries.insert("copilot".to_string(), HostEntry { version: ">=1.90.0".to_string() });
+        let decl = HostDeclarations { strict: None, entries };
+        let hosts = declared_hosts(Some(&decl));
+        assert!(hosts.contains(&"claude"));
+        assert!(hosts.contains(&"copilot"));
+    }
+
+    #[test]
+    fn declared_hosts_returns_empty_for_none() {
+        assert!(declared_hosts(None).is_empty());
+    }
+
+    #[test]
+    fn host_metadata_returns_entries() {
+        use crate::manifest::types::{HostDeclarations, HostEntry};
+        let mut entries = BTreeMap::new();
+        entries.insert("claude".to_string(), HostEntry { version: ">=4.0.0".to_string() });
+        let decl = HostDeclarations { strict: None, entries };
+        let meta = host_metadata(Some(&decl));
+        assert_eq!(meta.len(), 1);
+        assert_eq!(meta[0], ("claude", ">=4.0.0"));
+    }
+
+    #[test]
+    fn host_metadata_returns_empty_for_none() {
+        assert!(host_metadata(None).is_empty());
+    }
+
+    #[test]
+    fn filter_by_host_includes_agnostic() {
+        use crate::manifest::types::{HostDeclarations, HostEntry};
+        let mut entries = BTreeMap::new();
+        entries.insert("claude".to_string(), HostEntry { version: "*".to_string() });
+        let decl = HostDeclarations { strict: None, entries };
+        let packages: Vec<(&str, Option<&HostDeclarations>)> =
+            vec![("plugin-a", Some(&decl)), ("plugin-b", None)];
+        let results = filter_by_host(&packages, "claude");
+        assert!(results.contains(&"plugin-a"));
+        assert!(results.contains(&"plugin-b"));
+    }
+
+    #[test]
+    fn filter_by_host_excludes_incompatible() {
+        use crate::manifest::types::{HostDeclarations, HostEntry};
+        let mut entries = BTreeMap::new();
+        entries.insert("cursor".to_string(), HostEntry { version: "*".to_string() });
+        let decl = HostDeclarations { strict: None, entries };
+        let packages: Vec<(&str, Option<&HostDeclarations>)> = vec![("plugin-a", Some(&decl))];
+        let results = filter_by_host(&packages, "claude");
+        assert!(results.is_empty());
+    }
+
+    #[test]
+    fn check_hosts_env_strict_fallback() {
+        use crate::manifest::types::{HostDeclarations, HostEntry};
+        let mut entries = BTreeMap::new();
+        entries.insert("claude".to_string(), HostEntry { version: ">=4.0.0".to_string() });
+        let env = Environment {
+            strict: Some(true),
+            hosts: Some(HostDeclarations { strict: None, entries }),
+            ..Environment::default()
+        };
+        let sys = FakeSystem {
+            host_name: Some("claude".to_string()),
+            host_ver: Some("3.5.0".to_string()),
+            ..FakeSystem::default()
+        };
+        let report = check(&env, &sys);
+        assert!(report.has_errors());
     }
 }

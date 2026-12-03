@@ -63,6 +63,14 @@ impl SystemQuery for FakeSystem {
     fn runtime_version(&self, runtime: &str) -> Option<String> {
         self.runtimes.get(runtime).cloned()
     }
+
+    fn host_identity(&self) -> Option<String> {
+        None
+    }
+
+    fn host_version(&self) -> Option<String> {
+        None
+    }
 }
 
 // =========================================================================
