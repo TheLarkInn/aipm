@@ -2100,6 +2100,52 @@ mod tests {
     }
 
     #[test]
+    fn merge_features_queues_optional_dep_on_duplicate_root_dep() {
+        let mut plugin_features = BTreeMap::new();
+        plugin_features.insert("extra".to_string(), vec!["dep:heavy".to_string()]);
+        let mut packages = BTreeMap::new();
+        packages.insert(
+            "plugin".to_string(),
+            vec![VersionEntry {
+                name: "plugin".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![DepEntry {
+                    name: "heavy".to_string(),
+                    req: "^1.0".to_string(),
+                    features: vec![],
+                    optional: true,
+                    default_features: true,
+                }],
+                cksum: "sha512-plugin".to_string(),
+                features: plugin_features,
+                yanked: false,
+            }],
+        );
+        packages.insert(
+            "heavy".to_string(),
+            vec![VersionEntry {
+                name: "heavy".to_string(),
+                vers: "1.0.0".to_string(),
+                deps: vec![],
+                cksum: "sha512-heavy".to_string(),
+                features: BTreeMap::new(),
+                yanked: false,
+            }],
+        );
+        let registry = MockRegistry { packages };
+        let root_deps = vec![
+            root_dep_with_features("plugin", "^1.0", vec!["extra"]),
+            root_dep_with_features("plugin", "^1.0", vec![]),
+        ];
+        let pins = BTreeMap::new();
+        let res = resolve(&root_deps, &pins, &registry).expect("resolution should succeed");
+        assert!(
+            res.packages.iter().any(|p| p.name == "heavy"),
+            "heavy should be activated by the merged extra feature"
+        );
+    }
+
+    #[test]
     fn merge_features_in_main_loop_on_duplicate_root_dep() {
         // Two root deps for the same package with different features.
         // The second one hits find_unified in the main loop and merges.
