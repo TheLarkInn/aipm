@@ -132,20 +132,20 @@ mod tests {
         };
         assert!(!stub.applies_to(&feat));
         assert_eq!(stub.name(), "stub");
+    }
 
-        #[test]
-        fn stub_adapter_to_artifact_returns_unsupported_source() {
-            let feat = DiscoveredFeature {
-                kind: crate::discovery::FeatureKind::Skill,
-                source: crate::discovery::types::DiscoverySource::CLAUDE,
-                layout: crate::discovery::Layout::Canonical,
-                source_root: std::path::PathBuf::from(".claude"),
-                feature_dir: None,
-                path: std::path::PathBuf::from(".claude/skills/x/SKILL.md"),
-            };
-            let result = StubAdapter.to_artifact(&feat, &crate::fs::Real);
-            assert!(matches!(result, Err(Error::UnsupportedSource(_))));
-        }
+    #[test]
+    fn stub_adapter_to_artifact_returns_unsupported_source() {
+        let feat = DiscoveredFeature {
+            kind: crate::discovery::FeatureKind::Skill,
+            source: crate::discovery::types::DiscoverySource::CLAUDE,
+            layout: crate::discovery::Layout::Canonical,
+            source_root: std::path::PathBuf::from(".claude"),
+            feature_dir: None,
+            path: std::path::PathBuf::from(".claude/skills/x/SKILL.md"),
+        };
+        let result = StubAdapter.to_artifact(&feat, &crate::fs::Real);
+        assert!(matches!(result, Err(Error::UnsupportedSource(_))));
     }
 
     #[test]
