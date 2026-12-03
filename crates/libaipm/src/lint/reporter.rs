@@ -2222,6 +2222,35 @@ mod tests {
         std::env::remove_var("IS_AI");
     }
 
+    struct FailAfter(usize);
+
+    impl Write for FailAfter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if self.0 == 0 {
+                return Err(std::io::Error::other("write failed"));
+            }
+            self.0 -= 1;
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn text_reporter_propagates_write_errors_at_every_write() {
+        let outcome = sample_outcome();
+        let mut failures = 0;
+        for n in 0..64 {
+            if Text.report(&outcome, &mut FailAfter(n)).is_err() {
+                failures += 1;
+            }
+        }
+        assert!(failures > 0);
+        assert!(Text.report(&outcome, &mut FailAfter(usize::MAX)).is_ok());
+    }
+
     #[test]
     fn is_ai_session_ignores_empty_value() {
         let _guard = ENV_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
