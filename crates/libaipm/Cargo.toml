@@ -109,3 +109,7 @@ harness = false
 [[test]]
 name = "bdd_patching"
 harness = false
+
+[[test]]
+name = "bdd_publish"
+harness = false
