@@ -166,8 +166,7 @@ exit                      = "deny"
 
 [profile.dev]
 opt-level = 0
-debug = 1                   # line tables only — sufficient for backtraces, faster than full symbols
-split-debuginfo = "unpacked" # faster linking on Linux
+debug = 0
 
 # Compile all third-party crates at opt-level 1 so C-heavy deps (libgit2,
 # ring, etc.) cache better after the first build and link faster.

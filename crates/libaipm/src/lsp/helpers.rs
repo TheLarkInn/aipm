@@ -15,7 +15,7 @@ use tower_lsp::lsp_types::{
     DiagnosticSeverity, NumberOrString, Position, Range, Url,
 };
 
-use libaipm::lint::Severity;
+use crate::lint::Severity;
 
 // ── Rule registry ─────────────────────────────────────────────────────────────
 
@@ -29,7 +29,7 @@ pub(super) struct RuleInfo {
 
 /// Build a rule-ID → `RuleInfo` lookup table from all quality rules.
 pub(super) fn build_rule_index() -> HashMap<String, RuleInfo> {
-    libaipm::lint::rules::catalog()
+    crate::lint::rules::catalog()
         .into_iter()
         .map(|r| {
             let id = r.id().to_string();
@@ -158,7 +158,7 @@ pub(super) fn find_workspace_dir(path: &Path) -> PathBuf {
 }
 
 /// Convert one `libaipm` diagnostic to an LSP diagnostic.
-pub(super) fn to_lsp_diagnostic(d: &libaipm::lint::Diagnostic) -> LspDiagnostic {
+pub(super) fn to_lsp_diagnostic(d: &crate::lint::Diagnostic) -> LspDiagnostic {
     // aipm uses 1-based lines/cols; LSP uses 0-based.
     let start_line = d.line.map_or(0, |l| l.saturating_sub(1));
     let start_char = d.col.map_or(0, |c| c.saturating_sub(1));
@@ -203,10 +203,10 @@ pub(super) fn to_lsp_diagnostic(d: &libaipm::lint::Diagnostic) -> LspDiagnostic 
 /// LSP diagnostics that belong to `file_path`.
 pub(super) fn lint_file_diagnostics(file_path: &Path) -> Vec<LspDiagnostic> {
     let workspace_dir = find_workspace_dir(file_path);
-    let config = crate::load_lint_config(&workspace_dir);
-    let opts = libaipm::lint::Options { dir: workspace_dir, source: None, config, max_depth: None };
+    let config = crate::lint::config::load_from_dir(&workspace_dir);
+    let opts = crate::lint::Options { dir: workspace_dir, source: None, config, max_depth: None };
 
-    match libaipm::lint::lint(&opts, &libaipm::fs::Real) {
+    match crate::lint::lint(&opts, &crate::fs::Real) {
         Ok(outcome) => outcome
             .diagnostics
             .iter()
@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn lsp_diag_error_severity() {
-        let d = libaipm::lint::Diagnostic {
+        let d = crate::lint::Diagnostic {
             rule_id: "skill/missing-name".to_string(),
             severity: Severity::Error,
             message: "Missing name".to_string(),
@@ -286,7 +286,7 @@ mod tests {
 
     #[test]
     fn lsp_diag_warning_severity() {
-        let d = libaipm::lint::Diagnostic {
+        let d = crate::lint::Diagnostic {
             rule_id: "hook/legacy-event-name".to_string(),
             severity: Severity::Warning,
             message: "legacy".to_string(),
@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn lsp_diag_no_position_defaults_to_zero() {
-        let d = libaipm::lint::Diagnostic {
+        let d = crate::lint::Diagnostic {
             rule_id: "test/rule".to_string(),
             severity: Severity::Warning,
             message: "no position".to_string(),
@@ -329,7 +329,7 @@ mod tests {
 
     #[test]
     fn lsp_diag_rule_id_as_code() {
-        let d = libaipm::lint::Diagnostic {
+        let d = crate::lint::Diagnostic {
             rule_id: "skill/name-too-long".to_string(),
             severity: Severity::Error,
             message: "too long".to_string(),
@@ -349,7 +349,7 @@ mod tests {
 
     #[test]
     fn lsp_diag_help_url_populates_code_description() {
-        let d = libaipm::lint::Diagnostic {
+        let d = crate::lint::Diagnostic {
             rule_id: "skill/name-invalid-chars".to_string(),
             message: "invalid chars".to_string(),
             severity: Severity::Error,
@@ -369,7 +369,7 @@ mod tests {
 
     #[test]
     fn lsp_diag_no_help_url_leaves_code_description_none() {
-        let d = libaipm::lint::Diagnostic {
+        let d = crate::lint::Diagnostic {
             rule_id: "skill/oversized".to_string(),
             message: "too big".to_string(),
             severity: Severity::Warning,

@@ -38,8 +38,17 @@ junction = { workspace = true }
 
 [features]
 wizard = ["dep:inquire"]
+lsp = ["dep:tokio", "dep:tower-lsp"]
 
 [dependencies.inquire]
+workspace = true
+optional = true
+
+[dependencies.tokio]
+workspace = true
+optional = true
+
+[dependencies.tower-lsp]
 workspace = true
 optional = true
 

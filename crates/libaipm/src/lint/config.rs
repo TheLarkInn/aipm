@@ -200,3 +200,97 @@ mod tests {
         assert!(config.rule_options("nonexistent/rule").is_empty());
     }
 }
+
+/// Load `[workspace.lints]` configuration from `<dir>/aipm.toml`, falling back to defaults.
+pub fn load_from_dir(dir: &std::path::Path) -> Config {
+    let manifest_path = dir.join("aipm.toml");
+    let content = match std::fs::read_to_string(&manifest_path) {
+        Ok(c) => c,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            tracing::debug!(path = %manifest_path.display(), "no aipm.toml found, using default lint config");
+            return Config::default();
+        },
+        Err(e) => {
+            tracing::warn!(
+                path = %manifest_path.display(),
+                error = %e,
+                "failed to read aipm.toml, using default lint config"
+            );
+            return Config::default();
+        },
+    };
+    let manifest = match toml::from_str::<toml::Value>(&content) {
+        Ok(m) => m,
+        Err(e) => {
+            tracing::warn!(
+                path = %manifest_path.display(),
+                error = %e,
+                "failed to parse aipm.toml, using default lint config"
+            );
+            return Config::default();
+        },
+    };
+
+    let mut config = Config::default();
+
+    let Some(workspace) = manifest.get("workspace") else {
+        return config;
+    };
+    let Some(lints) = workspace.get("lints") else {
+        return config;
+    };
+    let Some(lints_table) = lints.as_table() else {
+        return config;
+    };
+
+    // Parse global ignore paths
+    if let Some(ignore) = lints_table.get("ignore") {
+        if let Some(paths) = ignore.get("paths").and_then(toml::Value::as_array) {
+            for p in paths {
+                if let Some(s) = p.as_str() {
+                    config.ignore_paths.push(s.to_string());
+                }
+            }
+        }
+    }
+
+    // Parse per-rule overrides
+    for (key, value) in lints_table {
+        if key == "ignore" {
+            continue;
+        }
+        if let Some(s) = value.as_str() {
+            if s == "allow" {
+                config.rule_overrides.insert(key.clone(), RuleOverride::Allow);
+            } else if let Some(severity) = crate::lint::Severity::from_str_config(s) {
+                config.rule_overrides.insert(key.clone(), RuleOverride::Level(severity));
+            }
+        } else if let Some(table) = value.as_table() {
+            let level = table
+                .get("level")
+                .and_then(toml::Value::as_str)
+                .and_then(crate::lint::Severity::from_str_config);
+            let ignore: Vec<String> =
+                table.get("ignore").and_then(toml::Value::as_array).map_or_else(Vec::new, |arr| {
+                    arr.iter().filter_map(toml::Value::as_str).map(String::from).collect()
+                });
+
+            let options: std::collections::BTreeMap<String, toml::Value> = table
+                .iter()
+                .filter(|(k, _)| *k != "level" && *k != "ignore")
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            // Record Detailed when there is anything meaningful: a level override,
+            // ignore paths, or custom option keys.  This allows users to configure
+            // per-rule options (e.g. `lines`, `characters`) without being forced to
+            // also specify a `level`.
+            if level.is_some() || !ignore.is_empty() || !options.is_empty() {
+                config
+                    .rule_overrides
+                    .insert(key.clone(), RuleOverride::Detailed { level, ignore, options });
+            }
+        }
+    }
+
+    config
+}

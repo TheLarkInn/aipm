@@ -10,7 +10,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
-libaipm = { workspace = true, features = ["wizard"] }
+libaipm = { workspace = true, features = ["wizard", "lsp"] }
 clap = { workspace = true }
 inquire = { workspace = true }
 serde = { workspace = true }
@@ -20,8 +20,6 @@ toml = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 clap-verbosity-flag = { workspace = true }
-tokio = { workspace = true }
-tower-lsp = { workspace = true }
 
 [dev-dependencies]
 cucumber = { workspace = true }
