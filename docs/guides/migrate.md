@@ -60,6 +60,21 @@ aipm migrate --source .claude
 | `--manifest` | Generate `aipm.toml` plugin manifests for each migrated plugin |
 | `--no-summary` | Suppress the default scan summary line printed to stderr |
 
+### Automatic initialization
+
+If the target directory has no `.ai/` folder, `aipm migrate` runs
+`aipm init --marketplace` for you before scanning (this also applies with
+`--dry-run`). It prints this notice to stderr:
+
+```
+This repository has no `.ai` folder and local marketplace, running `aipm init`
+```
+
+Engines are detected from existing `.claude/` and `.github/` directories. With
+`--manifest`, the scaffold also includes `aipm.toml`. If initialization fails,
+the command prints the error with the `aipm init` and `aipm migrate` commands to
+re-run, then exits non-zero.
+
 ### Scan summary
 
 After every run, `aipm migrate` prints a one-line summary to **stderr** describing
