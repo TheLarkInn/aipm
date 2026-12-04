@@ -75,11 +75,45 @@ pub fn remove_dependency(fs: &dyn Fs, manifest_path: &Path, name: &str) -> Resul
 /// Parse a `name@version` string into `(name, version_req)`.
 ///
 /// If no `@version` suffix is present, defaults to `"*"`.
+/// Scoped packages (`@scope/name@version`) are handled correctly.
+/// Bare semver versions are normalized to caret ranges via [`normalize_version_req`].
 pub fn parse_package_spec(spec: &str) -> (String, String) {
+    // Handle scoped packages: @scope/name or @scope/name@version
+    if spec.starts_with('@') {
+        if let Some(slash_pos) = spec.find('/') {
+            let after_slash = &spec[slash_pos + 1..];
+            if let Some(at_pos) = after_slash.find('@') {
+                let name = &spec[..slash_pos + 1 + at_pos];
+                let version = &spec[slash_pos + 1 + at_pos + 1..];
+                return (name.to_string(), normalize_version_req(version));
+            }
+        }
+        return (spec.to_string(), "*".to_string());
+    }
     match spec.split_once('@') {
-        Some((name, version)) => (name.to_string(), version.to_string()),
+        Some((name, version)) => (name.to_string(), normalize_version_req(version)),
         None => (spec.to_string(), "*".to_string()),
     }
+}
+
+/// Normalize a version string into a version requirement.
+///
+/// Bare semver versions (e.g. `"1.2.3"`) become caret ranges (`"^1.2.3"`).
+/// Inputs with an operator (`^`, `~`, `=`, `>`, `<`, `*`) pass through.
+fn normalize_version_req(version: &str) -> String {
+    let trimmed = version.trim();
+    if trimmed.is_empty() || trimmed == "*" {
+        return trimmed.to_string();
+    }
+    if trimmed.starts_with('^')
+        || trimmed.starts_with('~')
+        || trimmed.starts_with('=')
+        || trimmed.starts_with('>')
+        || trimmed.starts_with('<')
+    {
+        return trimmed.to_string();
+    }
+    format!("^{trimmed}")
 }
 
 #[cfg(test)]
@@ -181,6 +215,13 @@ existing-pkg = "^1.0"
     }
 
     #[test]
+    fn parse_package_spec_bare_version_gets_caret() {
+        let (name, version) = parse_package_spec("my-pkg@1.2.3");
+        assert_eq!(name, "my-pkg");
+        assert_eq!(version, "^1.2.3");
+    }
+
+    #[test]
     fn parse_package_spec_without_version() {
         let (name, version) = parse_package_spec("my-pkg");
         assert_eq!(name, "my-pkg");
@@ -192,6 +233,27 @@ existing-pkg = "^1.0"
         let (name, version) = parse_package_spec("my-pkg@=1.2.3");
         assert_eq!(name, "my-pkg");
         assert_eq!(version, "=1.2.3");
+    }
+
+    #[test]
+    fn parse_package_spec_scoped_without_version() {
+        let (name, version) = parse_package_spec("@myorg/custom-linter");
+        assert_eq!(name, "@myorg/custom-linter");
+        assert_eq!(version, "*");
+    }
+
+    #[test]
+    fn parse_package_spec_scoped_with_version() {
+        let (name, version) = parse_package_spec("@myorg/custom-linter@^1.0");
+        assert_eq!(name, "@myorg/custom-linter");
+        assert_eq!(version, "^1.0");
+    }
+
+    #[test]
+    fn parse_package_spec_scoped_bare_version() {
+        let (name, version) = parse_package_spec("@myorg/tool@2.0.0");
+        assert_eq!(name, "@myorg/tool");
+        assert_eq!(version, "^2.0.0");
     }
 
     #[test]
@@ -218,5 +280,30 @@ existing-pkg = "^1.0"
 
         let content = std::fs::read_to_string(&manifest).expect("read");
         assert!(!content.contains("[dependencies]"));
+    }
+
+    #[test]
+    fn normalize_version_req_bare() {
+        assert_eq!(normalize_version_req("1.0.0"), "^1.0.0");
+    }
+
+    #[test]
+    fn normalize_version_req_caret() {
+        assert_eq!(normalize_version_req("^1.0"), "^1.0");
+    }
+
+    #[test]
+    fn normalize_version_req_tilde() {
+        assert_eq!(normalize_version_req("~1.0"), "~1.0");
+    }
+
+    #[test]
+    fn normalize_version_req_star() {
+        assert_eq!(normalize_version_req("*"), "*");
+    }
+
+    #[test]
+    fn normalize_version_req_empty() {
+        assert_eq!(normalize_version_req(""), "");
     }
 }

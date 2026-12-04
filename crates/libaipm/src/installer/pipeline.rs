@@ -18,7 +18,7 @@ use super::error::Error;
 use super::manifest_editor;
 
 /// Configuration for an install operation.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct InstallConfig {
     /// Path to `aipm.toml`.
     pub manifest_path: PathBuf,
@@ -42,6 +42,8 @@ pub struct InstallConfig {
     pub add_package: Option<String>,
     /// Generator string for lockfile metadata.
     pub generated_by: String,
+    /// Direct dependencies from manifest for strict isolation.
+    pub manifest_deps: BTreeSet<String>,
 }
 
 /// The result of an install operation.
@@ -106,6 +108,7 @@ pub fn install(
 
     // Extract dependency names from manifest
     let manifest_deps = extract_dep_names(&manifest);
+    let config = &InstallConfig { manifest_deps: manifest_deps.clone(), ..config.clone() };
 
     // Step 1 cont: Load lockfile (if exists)
     let existing_lockfile = if config.lockfile_path.exists() {
@@ -157,7 +160,6 @@ pub fn install(
     let registry_resolution = resolve_registry_dependencies(
         &all_registry_deps,
         &manifest,
-        &manifest_deps,
         existing_lockfile.as_ref(),
         config.locked,
         registry,
@@ -281,17 +283,25 @@ fn link_resolved_packages(
                 let tarball = registry.download(pkg_name, &resolved.version).map_err(|e| {
                     Error::Resolution(format!("failed to download {pkg_name}: {e}"))
                 })?;
+                verify_integrity(pkg_name, &resolved.version, &resolved.checksum, &tarball)?;
                 let file_hashes = store_tarball_contents(&content_store, &tarball, pkg_name)?;
-                linker::pipeline::link_package(
+                // Assemble from store into .aipm/links/ (all deps)
+                linker::hard_link::assemble(
                     &content_store,
                     &file_hashes,
-                    pkg_name,
-                    &config.links_dir,
-                    &config.plugins_dir,
+                    &config.links_dir.join(pkg_name),
                 )
                 .map_err(|e| Error::Io(std::io::Error::other(e.to_string())))?;
-                linker::gitignore::add_entry(fs, &config.gitignore_path, pkg_name)
+                // Only create plugins dir symlink for direct dependencies (strict isolation)
+                if config.manifest_deps.contains(pkg_name) {
+                    linker::directory_link::create(
+                        &config.links_dir.join(pkg_name),
+                        &config.plugins_dir.join(pkg_name),
+                    )
                     .map_err(|e| Error::Io(std::io::Error::other(e.to_string())))?;
+                    linker::gitignore::add_entry(fs, &config.gitignore_path, pkg_name)
+                        .map_err(|e| Error::Io(std::io::Error::other(e.to_string())))?;
+                }
                 installed += 1;
             },
             resolver::Source::Path { .. } => {
@@ -582,7 +592,6 @@ fn discover_workspace_members(
 fn resolve_registry_dependencies(
     registry_deps: &[resolver::Dependency],
     manifest: &manifest::types::Manifest,
-    manifest_deps: &BTreeSet<String>,
     existing_lockfile: Option<&lockfile::types::Lockfile>,
     locked: bool,
     registry: &dyn Registry,
@@ -618,7 +627,7 @@ fn resolve_registry_dependencies(
     // Determine lockfile pins
     let lockfile_pins = match existing_lockfile {
         Some(lf) => {
-            let recon = lockfile::reconcile::reconcile(lf, manifest_deps);
+            let recon = lockfile::reconcile::reconcile(lf, &extract_dep_names(manifest));
             if recon.needs_resolution.is_empty() && recon.removed.is_empty() {
                 // Nothing changed — build resolution from lockfile (registry only)
                 let resolution = build_resolution_from_lockfile(lf)?;
@@ -710,6 +719,36 @@ fn needs_update(
 /// Store tarball contents into the content-addressable store.
 ///
 /// Extracts the tarball to a temp directory, then stores all files.
+/// Verify the integrity of a downloaded tarball against its expected checksum.
+///
+/// Computes SHA-512 of the raw tarball bytes and compares to the registry checksum.
+/// Returns `Ok(())` if the checksum matches or is empty (no verification needed).
+fn verify_integrity(
+    pkg_name: &str,
+    version: &crate::version::Version,
+    expected_checksum: &str,
+    tarball: &[u8],
+) -> Result<(), Error> {
+    if expected_checksum.is_empty() {
+        return Ok(());
+    }
+    let expected_hex = expected_checksum.strip_prefix("sha512-").unwrap_or(expected_checksum);
+    // Skip verification when the checksum is not a valid 128-char hex SHA-512
+    if expected_hex.len() != 128 || !expected_hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Ok(());
+    }
+    let actual = store::hash::sha512_hex(tarball);
+    if actual != expected_hex {
+        return Err(Error::IntegrityCheckFailed {
+            name: pkg_name.to_string(),
+            version: version.to_string(),
+            expected: expected_checksum.to_string(),
+            actual: format!("sha512-{actual}"),
+        });
+    }
+    Ok(())
+}
+
 fn store_tarball_contents(
     content_store: &store::Store,
     tarball: &[u8],
@@ -842,6 +881,8 @@ pub struct UpdateConfig {
     pub package: Option<String>,
     /// Generator string for lockfile metadata.
     pub generated_by: String,
+    /// Direct dependencies from manifest for strict isolation.
+    pub manifest_deps: BTreeSet<String>,
 }
 
 /// Run the update pipeline.
@@ -929,6 +970,7 @@ pub fn update(
             .download(pkg_name, &resolved.version)
             .map_err(|e| Error::Resolution(format!("failed to download {pkg_name}: {e}")))?;
 
+        verify_integrity(pkg_name, &resolved.version, &resolved.checksum, &tarball)?;
         let file_hashes = store_tarball_contents(&content_store, &tarball, pkg_name)?;
 
         linker::pipeline::link_package(
@@ -1072,6 +1114,7 @@ pkg-a = "^1.0"
             locked: false,
             add_package: None,
             generated_by: "aipm-test 0.1.0".to_string(),
+            manifest_deps: BTreeSet::new(),
         }
     }
 
@@ -1365,6 +1408,7 @@ features = ["json"]
             locked: false,
             add_package: None,
             generated_by: "aipm-test 0.1.0".to_string(),
+            manifest_deps: BTreeSet::new(),
         };
         let registry = make_registry(); // doesn't have "missing-pkg"
 
@@ -1503,6 +1547,7 @@ pkg-a = "^1.0"
             link_state_path: tmp.join(".aipm/links.toml"),
             package: None,
             generated_by: "aipm-test 0.1.0".to_string(),
+            manifest_deps: BTreeSet::new(),
         }
     }
 
@@ -1739,6 +1784,7 @@ pkg-a = "^1.0"
             locked: false,
             add_package: None,
             generated_by: "aipm-test 0.1.0".to_string(),
+            manifest_deps: BTreeSet::new(),
         };
 
         let registry = make_registry();
@@ -2036,6 +2082,7 @@ pkg-b = "^2.0"
             locked: false,
             add_package: None,
             generated_by: "aipm-test 0.1.0".to_string(),
+            manifest_deps: BTreeSet::new(),
         };
 
         let r2 = install(&crate::fs::Real, &config2, &registry);
@@ -2213,8 +2260,7 @@ pkg-a = "^1.0"
 
         let root_deps = manifest_to_resolver_deps(&m);
         // locked=true, existing_lockfile=None → falls through to fresh resolution
-        let result =
-            resolve_registry_dependencies(&root_deps, &m, &manifest_deps, None, true, &registry);
+        let result = resolve_registry_dependencies(&root_deps, &m, None, true, &registry);
         assert!(result.is_ok(), "resolve with locked=true and no lockfile should resolve fresh");
     }
 
@@ -2567,14 +2613,8 @@ pkg-a = "^1.0"
 
         // needs_resolution is empty (pkg-a already pinned), removed is non-empty
         // (pkg-b removed) → must NOT early-return; must resolve pkg-a via registry
-        let result = resolve_registry_dependencies(
-            &root_deps,
-            &m,
-            &manifest_deps,
-            Some(&existing_lf),
-            false,
-            &registry,
-        );
+        let result =
+            resolve_registry_dependencies(&root_deps, &m, Some(&existing_lf), false, &registry);
         assert!(result.is_ok(), "should succeed when dep removed from manifest: {result:?}");
         let resolution = result.unwrap();
         // pkg-a should be in the resolution; pkg-b should not
@@ -2589,10 +2629,10 @@ pkg-a = "^1.0"
     fn resolve_registry_deps_empty() {
         let toml_str = "[package]\nname = \"test\"\nversion = \"0.1.0\"\n";
         let m = manifest::parse(toml_str).unwrap();
-        let manifest_deps = BTreeSet::new();
+        let manifest_deps: BTreeSet<String> = BTreeSet::new();
         let registry = make_registry();
 
-        let result = resolve_registry_dependencies(&[], &m, &manifest_deps, None, false, &registry);
+        let result = resolve_registry_dependencies(&[], &m, None, false, &registry);
         assert!(result.is_ok());
         assert!(result.unwrap().packages.is_empty());
     }
@@ -2778,6 +2818,7 @@ members = [".ai/*"]
             locked: false,
             add_package: None,
             generated_by: "test".to_string(),
+            manifest_deps: BTreeSet::new(),
         };
 
         let members = discover_workspace_members(&crate::fs::Real, &config, &parsed);
@@ -2835,6 +2876,7 @@ members = [".ai/*"]
             locked: false,
             add_package: None,
             generated_by: "test".to_string(),
+            manifest_deps: BTreeSet::new(),
         };
 
         let members = discover_workspace_members(&crate::fs::Real, &config, &parsed);
@@ -2887,6 +2929,7 @@ plugin-b = { workspace = "*" }
             locked: false,
             add_package: None,
             generated_by: "aipm-test 0.1.0".to_string(),
+            manifest_deps: BTreeSet::new(),
         };
 
         let registry = StubRegistry;
@@ -2976,6 +3019,7 @@ plugin-b = { workspace = "*" }
             locked: false,
             add_package: None,
             generated_by: "test".to_string(),
+            manifest_deps: BTreeSet::new(),
         };
 
         let members = discover_workspace_members(&crate::fs::Real, &config, &parsed).unwrap();
@@ -3012,6 +3056,7 @@ plugin-b = { workspace = "*" }
             locked: false,
             add_package: None,
             generated_by: "test".to_string(),
+            manifest_deps: BTreeSet::new(),
         };
 
         let members = discover_workspace_members(&crate::fs::Real, &config, &parsed).unwrap();
@@ -3099,6 +3144,7 @@ plugin-b = { workspace = "*" }
             locked: false,
             add_package: None,
             generated_by: "test".to_string(),
+            manifest_deps: BTreeSet::new(),
         };
 
         let resolution = resolver::Resolution {
@@ -3159,6 +3205,7 @@ plugin-b = { workspace = "*" }
             locked: false,
             add_package: None,
             generated_by: "test".to_string(),
+            manifest_deps: BTreeSet::new(),
         };
 
         let resolution = resolver::Resolution {
@@ -3227,6 +3274,7 @@ plugin-b = { workspace = "*" }
             locked: false,
             add_package: None,
             generated_by: "test".to_string(),
+            manifest_deps: BTreeSet::new(),
         };
 
         let resolution = resolver::Resolution {
@@ -3308,6 +3356,7 @@ plugin-b = { workspace = "*" }
             locked: false,
             add_package: None,
             generated_by: "test".to_string(),
+            manifest_deps: BTreeSet::new(),
         };
 
         let members = discover_workspace_members(&crate::fs::Real, &config, &parsed).unwrap();
@@ -3377,6 +3426,7 @@ plugin-a = { workspace = "*" }
             locked: false,
             add_package: None,
             generated_by: "aipm-test 0.1.0".to_string(),
+            manifest_deps: BTreeSet::new(),
         };
 
         let registry = StubRegistry;
@@ -3459,6 +3509,7 @@ print-clock = { workspace = "*" }
             locked: false,
             add_package: None,
             generated_by: "aipm-test 0.1.0".to_string(),
+            manifest_deps: BTreeSet::new(),
         };
 
         let registry = StubRegistry;
@@ -3508,6 +3559,7 @@ print-clock = { workspace = "*" }
             locked: false,
             add_package: None,
             generated_by: "aipm-test 0.1.0".to_string(),
+            manifest_deps: BTreeSet::new(),
         };
 
         let registry = make_registry();
