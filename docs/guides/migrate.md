@@ -219,6 +219,11 @@ The artifact files are placed in type-specific subdirectories:
 The `marketplace.json` is automatically created or updated to register every
 successfully migrated plugin.
 
+> **Copilot sources:** when the source is `.github/` (the Copilot engine),
+> `plugin.json` and `marketplace.json` are written under `.plugin/` instead of
+> `.claude-plugin/` (for example `.ai/.plugin/marketplace.json` and
+> `<plugin-name>/.plugin/plugin.json`). All other sources use `.claude-plugin/`.
+
 ## Example Walkthrough
 
 ### Before migration
