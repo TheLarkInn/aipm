@@ -788,4 +788,108 @@ mod tests {
         assert!(result.success);
         assert!(result.applied.is_empty());
     }
+
+    #[test]
+    fn commit_new_file_in_subdir() {
+        let mut contents = BTreeMap::new();
+        contents.insert("lib.rs".to_string(), "original".to_string());
+        let pkg = InstalledPackage {
+            name: "my-pkg".to_string(),
+            version: "1.0.0".to_string(),
+            files: vec!["lib.rs".to_string()],
+            contents,
+        };
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let temp_dir = tmp.path().join("edit");
+        std::fs::create_dir_all(temp_dir.join("sub")).expect("mkdir sub");
+        std::fs::write(temp_dir.join("lib.rs"), "original").expect("write lib");
+        std::fs::write(temp_dir.join("sub/extra.rs"), "new code").expect("write extra");
+        let patches = tmp.path().join("patches");
+        let result = commit(&pkg, &temp_dir, &patches).expect("commit should succeed");
+        assert!(result.file_path.contains("my-pkg@1.0.0.patch"));
+        let patch = std::fs::read_to_string(patches.join("my-pkg@1.0.0.patch")).expect("read");
+        assert!(patch.contains("extra.rs"));
+    }
+
+    #[test]
+    fn commit_new_manifest_rejected() {
+        let pkg = InstalledPackage {
+            name: "my-pkg".to_string(),
+            version: "1.0.0".to_string(),
+            files: Vec::new(),
+            contents: BTreeMap::new(),
+        };
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let temp_dir = tmp.path().join("edit");
+        std::fs::create_dir_all(&temp_dir).expect("mkdir");
+        std::fs::write(temp_dir.join("aipm.toml"), "bad").expect("write");
+        let patches = tmp.path().join("patches");
+        let result = commit(&pkg, &temp_dir, &patches);
+        assert!(result.is_err());
+        let err = format!("{}", result.unwrap_err());
+        assert!(err.contains("must not modify"));
+    }
+
+    #[test]
+    fn commit_nonexistent_temp_dir() {
+        let mut contents = BTreeMap::new();
+        contents.insert("lib.rs".to_string(), "original".to_string());
+        let pkg = InstalledPackage {
+            name: "my-pkg".to_string(),
+            version: "1.0.0".to_string(),
+            files: vec!["lib.rs".to_string()],
+            contents,
+        };
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let temp_dir = tmp.path().join("nonexistent");
+        let patches = tmp.path().join("patches");
+        let result = commit(&pkg, &temp_dir, &patches).expect("commit should succeed");
+        assert!(result.file_path.contains("my-pkg@1.0.0.patch"));
+    }
+
+    #[test]
+    fn diff_empty_edited() {
+        let diff = unified_diff("old.rs", "some content\n", "");
+        assert!(diff.contains("@@ -1,1 +0,0 @@"));
+        assert!(diff.contains("-some content"));
+    }
+
+    #[test]
+    fn apply_old_lines_missing_file() {
+        let pkg = InstalledPackage {
+            name: "pkg".to_string(),
+            version: "1.0.0".to_string(),
+            files: Vec::new(),
+            contents: BTreeMap::new(),
+        };
+        let hunk = DiffHunk {
+            path: "missing.rs".to_string(),
+            diff: "--- a/missing.rs\n+++ b/missing.rs\n-old line\n+new line\n".to_string(),
+        };
+        let patch = File { package_id: "pkg@1.0.0".to_string(), hunks: vec![hunk] };
+        let result = apply(&pkg, &patch);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn parse_multi_file_patch() {
+        let content =
+            "--- a/file1.rs\n+++ b/file1.rs\n-old\n+new\n--- a/file2.rs\n+++ b/file2.rs\n-a\n+b\n";
+        let parsed = parse("pkg@1.0.0", content);
+        assert_eq!(parsed.hunks.len(), 2);
+        assert_eq!(parsed.hunks[0].path, "file1.rs");
+        assert_eq!(parsed.hunks[1].path, "file2.rs");
+    }
+
+    #[test]
+    fn install_pkg_id_without_at() {
+        let mut patched = BTreeMap::new();
+        patched.insert("nover".to_string(), "patches/nover.patch".to_string());
+        let mut pc = BTreeMap::new();
+        pc.insert("nover".to_string(), "--- a/f.rs\n+++ b/f.rs\n+new\n".to_string());
+        let deps = vec!["nover".to_string()];
+        let result = install_with_patches(&[], &patched, &pc, &deps, false);
+        assert!(result.success);
+        assert!(result.applied.is_empty());
+    }
 }
