@@ -45,4 +45,42 @@ pub enum Error {
         /// The actual computed checksum.
         actual: String,
     },
+
+    /// The user is not authenticated with the registry.
+    #[error("not authenticated")]
+    NotAuthenticated,
+
+    /// A version already exists in the registry and cannot be republished.
+    #[error("version {version} already exists for package {name}")]
+    VersionAlreadyExists {
+        /// The package name.
+        name: String,
+        /// The version that already exists.
+        version: String,
+    },
+
+    /// Published versions are immutable and cannot be overwritten.
+    #[error("published versions are immutable: {name}@{version}")]
+    ImmutableVersion {
+        /// The package name.
+        name: String,
+        /// The immutable version.
+        version: String,
+    },
+
+    /// The archive exceeds the maximum allowed size.
+    #[error("archive exceeds maximum size: {size} bytes > {max} bytes")]
+    ArchiveTooLarge {
+        /// Actual archive size.
+        size: u64,
+        /// Maximum allowed size.
+        max: u64,
+    },
+
+    /// A declared component file was not found.
+    #[error("component not found: {path}")]
+    ComponentNotFound {
+        /// The missing component path.
+        path: String,
+    },
 }
