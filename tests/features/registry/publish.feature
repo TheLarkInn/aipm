@@ -118,9 +118,15 @@ Feature: Package publishing
       When the user runs "aipm publish"
       Then the package is published under the "@myorg" scope
 
-  Rule: Unimplemented publish subcommands give helpful errors
+  Rule: Registry publish subcommands are not exposed in the consumer binary
 
-    # Note: publish is not yet implemented. These scenarios describe the
-    # expected error behavior when the subcommand is eventually added.
-    # With the single-binary architecture, `aipm pack` and `aipm publish`
-    # are author commands living alongside consumer commands.
+    # The binary has a quality-scoring `publish` command, but registry-
+    # specific publish and pack archive subcommands are not available.
+
+    Scenario: The aipm consumer binary does not have publish commands
+      When the user runs "aipm registry-publish --help"
+      Then the command fails with "unrecognized subcommand"
+
+    Scenario: The aipm consumer binary does not have pack commands
+      When the user runs "aipm pack archive --help"
+      Then the command fails with "unrecognized subcommand"
