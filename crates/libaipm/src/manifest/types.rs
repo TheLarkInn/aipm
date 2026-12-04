@@ -43,6 +43,9 @@ pub struct Manifest {
 
     /// Runtime-specific adapter declarations.
     pub adapters: Option<BTreeMap<String, AdapterEntry>>,
+
+    /// Patched dependencies: `package_id` -> patch file path.
+    pub patched_dependencies: Option<BTreeMap<String, String>>,
 }
 
 /// `[package]` section — core package metadata.
