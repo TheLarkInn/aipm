@@ -21,6 +21,8 @@ pub mod lint;
 pub mod locked_file;
 pub mod lockfile;
 pub mod logging;
+#[cfg(feature = "lsp")]
+pub mod lsp;
 pub mod make;
 pub mod manifest;
 pub mod marketplace;

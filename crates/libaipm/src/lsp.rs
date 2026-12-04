@@ -32,11 +32,11 @@ use tower_lsp::lsp_types::{
 };
 use tower_lsp::{Client, LanguageServer, LspService, Server};
 
+use crate::lint::Severity;
 use helpers::{
     build_rule_index, detect_completion_context, extract_rule_id_at, lint_file_diagnostics,
     severity_completions, CompletionCtx, RuleInfo,
 };
-use libaipm::lint::Severity;
 
 // ── Backend ───────────────────────────────────────────────────────────────────
 
