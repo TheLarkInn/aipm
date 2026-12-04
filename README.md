@@ -10,7 +10,7 @@ AIPM ships as a **single Rust binary** with **zero runtime dependencies**:
 
 | Binary | Role | Commands |
 |--------|------|----------|
-| **`aipm`** | CLI | `init`, `install`, `update`, `uninstall`, `link`, `unlink`, `list`, `lint`, `migrate`, `make`, `pack`, `lsp` |
+| **`aipm`** | CLI | `init`, `install`, `update`, `uninstall`, `link`, `unlink`, `list`, `lint`, `migrate`, `make`, `pack`, `publish`, `lsp` |
 
 It works across .NET, Python, Node.js, and Rust projects with no runtime dependency.
 
@@ -408,7 +408,21 @@ Generates an `aipm.toml` manifest and type-appropriate directory structure.
 
 See also: [`docs/guides/creating-a-plugin.md`](docs/guides/creating-a-plugin.md) for a full authoring walkthrough.
 
-> **ℹ️ Planned commands:** `aipm publish`, `aipm yank`, and `aipm login` are defined in the roadmap but not yet implemented. Track at [#6](https://github.com/TheLarkInn/aipm/issues/6) and [#8](https://github.com/TheLarkInn/aipm/issues/8).
+### `aipm publish`
+
+Validate and publish a plugin package.
+
+```
+aipm publish [DIR]
+```
+
+| Argument | Description |
+|----------|-------------|
+| `DIR` | Project directory (defaults to `.`) |
+
+Runs the full lint gate first — any lint error or warning blocks publishing. On success, computes and prints a quality score (0–100) based on five criteria: manifest description, LICENSE file, README, examples directory, and environment dependencies. Registry upload is not yet implemented; see [#6](https://github.com/TheLarkInn/aipm/issues/6).
+
+> **ℹ️ Planned commands:** `aipm yank` and `aipm login` are defined in the roadmap but not yet implemented. Track at [#6](https://github.com/TheLarkInn/aipm/issues/6) and [#8](https://github.com/TheLarkInn/aipm/issues/8).
 
 ---
 
@@ -661,7 +675,7 @@ The following features are defined as BDD scenarios and tracked as open issues. 
 ### Registry
 
 - 🔨 **Install** — local, git, github, and marketplace sources work end-to-end; bare registry-name resolution is blocked pending registry wiring ([#5](https://github.com/TheLarkInn/aipm/issues/5))
-- 📋 **Publish** — `aipm pack` / `aipm publish` with `.aipm` archives, dry-run, file allowlist, size limits ([#6](https://github.com/TheLarkInn/aipm/issues/6))
+- 🔨 **Publish** — `aipm publish` runs lint gate and quality scoring; `.aipm` archives, dry-run, file allowlist, size limits, and registry upload still pending ([#6](https://github.com/TheLarkInn/aipm/issues/6))
 - 🔨 **Security** — source allowlist and path traversal protection ship today (see [`docs/guides/source-security.md`](docs/guides/source-security.md)); `aipm audit` and advisory checks are not yet implemented ([#7](https://github.com/TheLarkInn/aipm/issues/7))
 - 📋 **Yank** — `aipm yank` / un-yank, deprecation messages ([#8](https://github.com/TheLarkInn/aipm/issues/8))
 - ✅ **Link** — `aipm link` / `unlink` for local dev overrides are fully functional today ([#9](https://github.com/TheLarkInn/aipm/issues/9))
@@ -678,7 +692,7 @@ The following features are defined as BDD scenarios and tracked as open issues. 
 
 ### Quality & Portability
 
-- 🔨 **Guardrails** — `aipm lint` with 19 rules and 5 reporters ships today (see [`docs/guides/lint.md`](docs/guides/lint.md)); auto-fix and quality scoring on publish are not yet implemented ([#13](https://github.com/TheLarkInn/aipm/issues/13))
+- 🔨 **Guardrails** — `aipm lint` with 19 rules and 5 reporters ships today (see [`docs/guides/lint.md`](docs/guides/lint.md)); quality scoring on publish ships today; auto-fix is not yet implemented ([#13](https://github.com/TheLarkInn/aipm/issues/13))
 - 🔨 **Compositional Reuse** — spec, acquirer, and marketplace modules ship; full publish/consume workflow for standalone primitives pending ([#14](https://github.com/TheLarkInn/aipm/issues/14))
 - 🔨 **Cross-Stack** — Claude Code and Copilot CLI adaptors ship today; Cursor and OpenCode adaptors planned ([#15](https://github.com/TheLarkInn/aipm/issues/15))
 
