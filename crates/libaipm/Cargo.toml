@@ -100,8 +100,12 @@ harness = false
 
 [[test]]
 name = "bdd_quality"
+
+harness = false
+[[test]]
+name = "bdd_install"
 harness = false
 
 [[test]]
-name = "bdd_install"
+name = "bdd_patching"
 harness = false
