@@ -578,4 +578,107 @@ mod tests {
             assert_eq!(entry.header().mtime().unwrap(), 0);
         }
     }
+
+    #[test]
+    fn test_is_secret_nested_component() {
+        assert!(is_secret("src/.env"));
+        assert!(is_secret("deep/nested/.git"));
+        assert!(is_secret("path/to/credentials.json"));
+    }
+
+    #[test]
+    fn test_is_allowed_trimmed_exact_match() {
+        let allow = vec!["skills/".to_string()];
+        assert!(is_allowed("skills", &allow));
+    }
+
+    #[test]
+    fn test_collect_files_nonexistent_dir() {
+        let fs = crate::fs::Real;
+        let result = collect_files(Path::new("/nonexistent_dir_aipm_test"), &[], &fs);
+        match result {
+            Ok(files) => assert!(files.is_empty()),
+            Err(_) => {},
+        }
+    }
+
+    #[test]
+    fn test_create_archive_too_large() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("plugin");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("aipm.toml"), "[package]\nname = \"big\"\nversion = \"1.0.0\"\n")
+            .unwrap();
+
+        let large_path = dir.join("big.bin");
+        let size: usize = 55 * 1024 * 1024;
+        let mut data = vec![0u8; size];
+        let mut state: u64 = 0x1234_5678_9abc_def0;
+        for byte in data.iter_mut() {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            *byte = (state >> 33) as u8;
+        }
+        std::fs::write(&large_path, &data).unwrap();
+        drop(data);
+
+        let info = ManifestInfo {
+            name: "big".to_string(),
+            version: "1.0.0".to_string(),
+            files: vec![],
+            components: BTreeMap::new(),
+        };
+        let files = vec![
+            FileEntry { path: "aipm.toml".to_string(), size: 42 },
+            FileEntry { path: "big.bin".to_string(), size: size as u64 },
+        ];
+        let manifest = "[package]\nname = \"big\"\nversion = \"1.0.0\"\n";
+
+        let out = tmp.path().join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let result = create_archive(&dir, &info, manifest, &files, &out);
+        assert!(result.is_err());
+        assert!(matches!(result.unwrap_err(), Error::TooLarge), "expected TooLarge error");
+    }
+
+    #[test]
+    fn test_archive_multiple_files_manifest_check() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("plugin");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("aipm.toml"), "original").unwrap();
+        std::fs::write(dir.join("readme.md"), "hello").unwrap();
+
+        let info = ManifestInfo {
+            name: "t".to_string(),
+            version: "1.0.0".to_string(),
+            files: vec![],
+            components: BTreeMap::new(),
+        };
+        let files = vec![
+            FileEntry { path: "aipm.toml".to_string(), size: 8 },
+            FileEntry { path: "readme.md".to_string(), size: 5 },
+        ];
+        let normalised = "[package]\nname = \"t\"\nversion = \"1.0.0\"\n";
+
+        let out = tmp.path().join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let result = create_archive(&dir, &info, normalised, &files, &out).unwrap();
+
+        let bytes = std::fs::read(&result.archive_path).unwrap();
+        let decoder = flate2::read::GzDecoder::new(bytes.as_slice());
+        let mut archive = tar::Archive::new(decoder);
+        let mut found_manifest = false;
+        let mut found_readme = false;
+        for entry in archive.entries().unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path().unwrap().to_string_lossy().to_string();
+            if path == "aipm.toml" {
+                found_manifest = true;
+            } else if path == "readme.md" {
+                found_readme = true;
+            }
+        }
+        assert!(found_manifest, "archive must contain aipm.toml");
+        assert!(found_readme, "archive must contain readme.md");
+    }
 }
