@@ -306,4 +306,21 @@ existing-pkg = "^1.0"
     fn normalize_version_req_empty() {
         assert_eq!(normalize_version_req(""), "");
     }
+
+    #[test]
+    fn parse_package_spec_scoped_no_slash() {
+        let (name, version) = parse_package_spec("@noslash");
+        assert_eq!(name, "@noslash");
+        assert_eq!(version, "*");
+    }
+
+    #[test]
+    fn normalize_version_req_greater_than() {
+        assert_eq!(normalize_version_req(">1.0"), ">1.0");
+    }
+
+    #[test]
+    fn normalize_version_req_less_than() {
+        assert_eq!(normalize_version_req("<2.0"), "<2.0");
+    }
 }
