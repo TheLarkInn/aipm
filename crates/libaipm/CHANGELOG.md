@@ -4,6 +4,88 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-05
+
+### Bug Fixes
+- Resolve clippy::manual_is_variant_and from Rust 1.98 stable (3704870)
+- Move suite to aipm crate and exit non-zero on failure ([#6717](https://github.com/TheLarkInn/aipm/pull/6717)) ([#6927](https://github.com/TheLarkInn/aipm/pull/6927)) (25943b5)
+- Use engine-agnostic tool names in starter agent template ([#6943](https://github.com/TheLarkInn/aipm/pull/6943)) (b29b709)
+- Generate copilot settings.json with correct 'local' source type ([#852](https://github.com/TheLarkInn/aipm/pull/852)) ([#6947](https://github.com/TheLarkInn/aipm/pull/6947)) (985df3f)
+- Remove matches! guard branch in hard_link test for coverage ([#6967](https://github.com/TheLarkInn/aipm/pull/6967)) (e7d7793)
+- Remove process-wide cwd change that races with git clone tests ([#6975](https://github.com/TheLarkInn/aipm/pull/6975)) (cf2f629)
+
+### CI/CD
+- Clear all compile warnings ([#6925](https://github.com/TheLarkInn/aipm/pull/6925)) (a58b79e)
+
+### Documentation
+- Add cargo install fallback and fix installer section ([#204](https://github.com/TheLarkInn/aipm/pull/204)) ([#6936](https://github.com/TheLarkInn/aipm/pull/6936)) (a34f4c6)
+- Bump AIPM_VERSION example from 0.24.2 to 0.25.1 in README ([#6951](https://github.com/TheLarkInn/aipm/pull/6951)) (50bcbfe)
+- Document pack init plugin.json auto-detection ([#6924](https://github.com/TheLarkInn/aipm/pull/6924)) ([#6980](https://github.com/TheLarkInn/aipm/pull/6980)) (8958d1a)
+- Document `aipm pack init --marketplace` flag ([#6983](https://github.com/TheLarkInn/aipm/pull/6983)) (e9e04c9)
+- Document ai reporter and auto-detection ([#6985](https://github.com/TheLarkInn/aipm/pull/6985)) (b014a3e)
+- Document cargo binstall install option ([#6986](https://github.com/TheLarkInn/aipm/pull/6986)) (cb588a8)
+- Document aipm publish command ([#7134](https://github.com/TheLarkInn/aipm/pull/7134)) (02a96c2)
+
+### Features
+- Auto-detect .claude-plugin/plugin.json and pre-fill wizard fields ([#6923](https://github.com/TheLarkInn/aipm/pull/6923)) (40fa09e)
+- Add --marketplace flag to aipm pack init ([#6931](https://github.com/TheLarkInn/aipm/pull/6931)) (5b0455a)
+- Add plugin/runtime-requirements rule ([#6934](https://github.com/TheLarkInn/aipm/pull/6934)) (b084303)
+- Add AI reporter with auto-detection for LLM runtimes ([#6938](https://github.com/TheLarkInn/aipm/pull/6938)) (76ec001)
+- Auto-run aipm init when .ai/ is missing ([#853](https://github.com/TheLarkInn/aipm/pull/853)) ([#6949](https://github.com/TheLarkInn/aipm/pull/6949)) (522fd5d)
+- Implement dependency resolution BDD scenarios ([#1](https://github.com/TheLarkInn/aipm/pull/1)) ([#7005](https://github.com/TheLarkInn/aipm/pull/7005)) (2645532)
+- Wire lockfile BDD scenarios (12 scenarios, all passing) ([#7007](https://github.com/TheLarkInn/aipm/pull/7007)) (b946748)
+- Enable dependencies/features.feature BDD scenarios ([#7009](https://github.com/TheLarkInn/aipm/pull/7009)) (16f1430)
+- Enable registry security BDD scenarios ([#7](https://github.com/TheLarkInn/aipm/pull/7)) ([#7084](https://github.com/TheLarkInn/aipm/pull/7084)) (23bd31a)
+- Write marketplace.json and plugin.json under .plugin/ for Copilot sources ([#7086](https://github.com/TheLarkInn/aipm/pull/7086)) (41888b0)
+- Implement yank, un-yank and deprecation operations ([#7090](https://github.com/TheLarkInn/aipm/pull/7090)) (560cea5)
+- Implement registry link BDD scenarios ([#9](https://github.com/TheLarkInn/aipm/pull/9)) ([#7093](https://github.com/TheLarkInn/aipm/pull/7093)) (345abb2)
+- Implement BDD tests for local-and-registry coexistence ([#10](https://github.com/TheLarkInn/aipm/pull/10)) ([#7095](https://github.com/TheLarkInn/aipm/pull/7095)) (f7da453)
+- Implement environment dependency checking (issue #12) ([#7098](https://github.com/TheLarkInn/aipm/pull/7098)) (79d359e)
+- Implement compositional reuse feature ([#14](https://github.com/TheLarkInn/aipm/pull/14)) ([#7100](https://github.com/TheLarkInn/aipm/pull/7100)) (e1c467a)
+- Implement cross-stack portability BDD scenarios ([#15](https://github.com/TheLarkInn/aipm/pull/15)) ([#7101](https://github.com/TheLarkInn/aipm/pull/7101)) (f0d1dd9)
+- Implement environment host versioning ([#54](https://github.com/TheLarkInn/aipm/pull/54)) ([#7105](https://github.com/TheLarkInn/aipm/pull/7105)) (6f1cec0)
+- Enable registry install feature (23 BDD scenarios) ([#7122](https://github.com/TheLarkInn/aipm/pull/7122)) (fba4535)
+- Enable dependencies/patching.feature BDD scenarios ([#7119](https://github.com/TheLarkInn/aipm/pull/7119)) ([#7125](https://github.com/TheLarkInn/aipm/pull/7125)) (ebfd4c8)
+- Enable registry publish feature (17 BDD scenarios) ([#7127](https://github.com/TheLarkInn/aipm/pull/7127)) ([#7129](https://github.com/TheLarkInn/aipm/pull/7129)) (42c9f61)
+
+### Performance
+- Extract lsp module into libaipm feature and drop dev debuginfo ([#7135](https://github.com/TheLarkInn/aipm/pull/7135)) (ee9749b)
+- Extract lsp module into libaipm feature and drop dev debuginfo ([#7137](https://github.com/TheLarkInn/aipm/pull/7137)) (83b559d)
+
+### Refactoring
+- Eliminate unreachable branches in copilot agent detector ([#6966](https://github.com/TheLarkInn/aipm/pull/6966)) (d95467c)
+
+### Testing
+- Cover mkdir failure branch in LockedFile::open (b3ed660)
+- Cover Copilot marketplace detection in make::discovery ([#6902](https://github.com/TheLarkInn/aipm/pull/6902)) (edf2080)
+- Cover try_init failure branch in logging::init ([#6953](https://github.com/TheLarkInn/aipm/pull/6953)) (8ba5264)
+- Cover Option::deserialize error branch in engine_set_serde ([#6956](https://github.com/TheLarkInn/aipm/pull/6956)) (bb93bf6)
+- Cover engine_set_serde deserialize error branch ([#6961](https://github.com/TheLarkInn/aipm/pull/6961)) (77608e2)
+- Cover stub adapter to_artifact error path ([#6965](https://github.com/TheLarkInn/aipm/pull/6965)) (70aec15)
+- Cover corrupt index parse error and eliminate uncovered test branches ([#6968](https://github.com/TheLarkInn/aipm/pull/6968)) (e1bd761)
+- Cover create_dir_all and write_file error paths in make::plugin ([#6969](https://github.com/TheLarkInn/aipm/pull/6969)) (7a053cf)
+- Cover read error propagation in link_state add/remove/list ([#6970](https://github.com/TheLarkInn/aipm/pull/6970)) (3dbefb7)
+- Replace verbose git closures with run_git helper ([#6974](https://github.com/TheLarkInn/aipm/pull/6974)) (79e4756)
+- Cover ep_changed-only branch in Copilot adaptor ([#6978](https://github.com/TheLarkInn/aipm/pull/6978)) (a4f7006)
+- Cover branches in wizard/inquire_backend.rs ([#6990](https://github.com/TheLarkInn/aipm/pull/6990)) (47c14b1)
+- Cover None-validator branches in MockBackend ([#6991](https://github.com/TheLarkInn/aipm/pull/6991)) (928c4db)
+- Cover uncovered branches in engine_set_serde via JSON deserializer ([#6995](https://github.com/TheLarkInn/aipm/pull/6995)) (f5d0e8a)
+- Cover None branch of write_file_with_parents ([#6997](https://github.com/TheLarkInn/aipm/pull/6997)) (98dd458)
+- Cover false branch in hard_link.rs assemble_missing_hash_returns_error ([#7000](https://github.com/TheLarkInn/aipm/pull/7000)) (de1397c)
+- Cover create_dir_all error branch in write_file_with_parents ([#7001](https://github.com/TheLarkInn/aipm/pull/7001)) (4d81554)
+- Cover all-unknown engines error branch in types.rs ([#7003](https://github.com/TheLarkInn/aipm/pull/7003)) (e24fc21)
+- Cover create_dir_all error branch in write_file_with_parents ([#7004](https://github.com/TheLarkInn/aipm/pull/7004)) (0de9c2d)
+- Cover is_symlink Err branch for nonexistent path ([#7008](https://github.com/TheLarkInn/aipm/pull/7008)) (8c8c2e9)
+- Cover false branch of is_exact for compound ranges in version.rs ([#7015](https://github.com/TheLarkInn/aipm/pull/7015)) (41ac2dc)
+- Cover non-empty parent branch in write_file_with_parents ([#7011](https://github.com/TheLarkInn/aipm/pull/7011)) ([#7017](https://github.com/TheLarkInn/aipm/pull/7017)) (b022b85)
+- Cover merge_features optional-dep branches ([#7085](https://github.com/TheLarkInn/aipm/pull/7085)) (93d7728)
+- Cover BFS revisit branch in detect_cycle ([#7099](https://github.com/TheLarkInn/aipm/pull/7099)) (90daaa9)
+- Cover remaining branches in portability.rs ([#7116](https://github.com/TheLarkInn/aipm/pull/7116)) (9534013)
+- Cover uncovered branches in manifest_editor.rs ([#7126](https://github.com/TheLarkInn/aipm/pull/7126)) (dccd6c3)
+
+### Lodestone
+- Fix-clippy-rust-1-100 ([#6679](https://github.com/TheLarkInn/aipm/pull/6679)) (45a3b79)
+
 ## [0.25.1] - 2026-08-14
 
 ### Documentation

@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-05
+
+### Documentation
+- Add cargo install fallback and fix installer section ([#204](https://github.com/TheLarkInn/aipm/pull/204)) ([#6936](https://github.com/TheLarkInn/aipm/pull/6936)) (a34f4c6)
+- Bump AIPM_VERSION example from 0.24.2 to 0.25.1 in README ([#6951](https://github.com/TheLarkInn/aipm/pull/6951)) (50bcbfe)
+- Document pack init plugin.json auto-detection ([#6924](https://github.com/TheLarkInn/aipm/pull/6924)) ([#6980](https://github.com/TheLarkInn/aipm/pull/6980)) (8958d1a)
+- Document `aipm pack init --marketplace` flag ([#6983](https://github.com/TheLarkInn/aipm/pull/6983)) (e9e04c9)
+- Document ai reporter and auto-detection ([#6985](https://github.com/TheLarkInn/aipm/pull/6985)) (b014a3e)
+- Document cargo binstall install option ([#6986](https://github.com/TheLarkInn/aipm/pull/6986)) (cb588a8)
+- Document aipm publish command ([#7134](https://github.com/TheLarkInn/aipm/pull/7134)) (02a96c2)
+
+### Lodestone
+- Fix-clippy-rust-1-100 ([#6679](https://github.com/TheLarkInn/aipm/pull/6679)) (45a3b79)
+
 ## [0.25.1] - 2026-08-14
 
 ### Documentation
