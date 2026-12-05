@@ -4,6 +4,44 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-05
+
+### Bug Fixes
+- Move suite to aipm crate and exit non-zero on failure ([#6717](https://github.com/TheLarkInn/aipm/pull/6717)) ([#6927](https://github.com/TheLarkInn/aipm/pull/6927)) (25943b5)
+- Redirect install/update to workspace root from member subdirs ([#6929](https://github.com/TheLarkInn/aipm/pull/6929)) (b6963ff)
+- Generate copilot settings.json with correct 'local' source type ([#852](https://github.com/TheLarkInn/aipm/pull/852)) ([#6947](https://github.com/TheLarkInn/aipm/pull/6947)) (985df3f)
+
+### Documentation
+- Add cargo install fallback and fix installer section ([#204](https://github.com/TheLarkInn/aipm/pull/204)) ([#6936](https://github.com/TheLarkInn/aipm/pull/6936)) (a34f4c6)
+- Bump AIPM_VERSION example from 0.24.2 to 0.25.1 in README ([#6951](https://github.com/TheLarkInn/aipm/pull/6951)) (50bcbfe)
+- Document pack init plugin.json auto-detection ([#6924](https://github.com/TheLarkInn/aipm/pull/6924)) ([#6980](https://github.com/TheLarkInn/aipm/pull/6980)) (8958d1a)
+- Document `aipm pack init --marketplace` flag ([#6983](https://github.com/TheLarkInn/aipm/pull/6983)) (e9e04c9)
+- Document ai reporter and auto-detection ([#6985](https://github.com/TheLarkInn/aipm/pull/6985)) (b014a3e)
+- Document cargo binstall install option ([#6986](https://github.com/TheLarkInn/aipm/pull/6986)) (cb588a8)
+- Document aipm publish command ([#7134](https://github.com/TheLarkInn/aipm/pull/7134)) (02a96c2)
+
+### Features
+- Auto-detect .claude-plugin/plugin.json and pre-fill wizard fields ([#6923](https://github.com/TheLarkInn/aipm/pull/6923)) (40fa09e)
+- Add --marketplace flag to aipm pack init ([#6931](https://github.com/TheLarkInn/aipm/pull/6931)) (5b0455a)
+- Add plugin/runtime-requirements rule ([#6934](https://github.com/TheLarkInn/aipm/pull/6934)) (b084303)
+- Add AI reporter with auto-detection for LLM runtimes ([#6938](https://github.com/TheLarkInn/aipm/pull/6938)) (76ec001)
+- Add cargo-binstall metadata ([#6940](https://github.com/TheLarkInn/aipm/pull/6940)) (05ea119)
+- Auto-run aipm init when .ai/ is missing ([#853](https://github.com/TheLarkInn/aipm/pull/853)) ([#6949](https://github.com/TheLarkInn/aipm/pull/6949)) (522fd5d)
+- Implement dependency resolution BDD scenarios ([#1](https://github.com/TheLarkInn/aipm/pull/1)) ([#7005](https://github.com/TheLarkInn/aipm/pull/7005)) (2645532)
+- Enable dependencies/features.feature BDD scenarios ([#7009](https://github.com/TheLarkInn/aipm/pull/7009)) (16f1430)
+- Write marketplace.json and plugin.json under .plugin/ for Copilot sources ([#7086](https://github.com/TheLarkInn/aipm/pull/7086)) (41888b0)
+- Enable registry install feature (23 BDD scenarios) ([#7122](https://github.com/TheLarkInn/aipm/pull/7122)) (fba4535)
+
+### Performance
+- Extract lsp module into libaipm feature and drop dev debuginfo ([#7135](https://github.com/TheLarkInn/aipm/pull/7135)) (ee9749b)
+- Extract lsp module into libaipm feature and drop dev debuginfo ([#7137](https://github.com/TheLarkInn/aipm/pull/7137)) (83b559d)
+
+### Testing
+- Cover serde_json error conversion without unreachable branch ([#6960](https://github.com/TheLarkInn/aipm/pull/6960)) (3bf8de6)
+
+### Lodestone
+- Fix-clippy-rust-1-100 ([#6679](https://github.com/TheLarkInn/aipm/pull/6679)) (45a3b79)
+
 ## [0.25.1] - 2026-08-14
 
 ### Documentation
