@@ -203,7 +203,7 @@ pub(super) fn to_lsp_diagnostic(d: &crate::lint::Diagnostic) -> LspDiagnostic {
 /// LSP diagnostics that belong to `file_path`.
 pub(super) fn lint_file_diagnostics(file_path: &Path) -> Vec<LspDiagnostic> {
     let workspace_dir = find_workspace_dir(file_path);
-    let config = crate::lint::config::load_from_dir(&workspace_dir);
+    let config = crate::lint::config::load(&workspace_dir);
     let opts = crate::lint::Options { dir: workspace_dir, source: None, config, max_depth: None };
 
     match crate::lint::lint(&opts, &crate::fs::Real) {

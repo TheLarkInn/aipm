@@ -71,6 +71,103 @@ impl Config {
     }
 }
 
+/// Load lint configuration from `aipm.toml` in the given directory.
+///
+/// Returns `Config::default()` when the file is missing, unreadable, or
+/// unparseable.  This mirrors the behaviour the CLI expects: a missing
+/// config is never an error.
+pub fn load(dir: &std::path::Path) -> Config {
+    let manifest_path = dir.join("aipm.toml");
+    let content = match std::fs::read_to_string(&manifest_path) {
+        Ok(c) => c,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            tracing::debug!(path = %manifest_path.display(), "no aipm.toml found, using default lint config");
+            return Config::default();
+        },
+        Err(e) => {
+            tracing::warn!(
+                path = %manifest_path.display(),
+                error = %e,
+                "failed to read aipm.toml, using default lint config"
+            );
+            return Config::default();
+        },
+    };
+    load_from_str(&content)
+}
+
+/// Parse lint configuration from an already-read `aipm.toml` string.
+///
+/// Returns `Config::default()` when the TOML is invalid or the
+/// `[workspace.lints]` section is absent.
+pub fn load_from_str(content: &str) -> Config {
+    let manifest = match toml::from_str::<toml::Value>(content) {
+        Ok(m) => m,
+        Err(e) => {
+            tracing::warn!(
+                error = %e,
+                "failed to parse aipm.toml, using default lint config"
+            );
+            return Config::default();
+        },
+    };
+
+    let mut config = Config::default();
+
+    let Some(workspace) = manifest.get("workspace") else {
+        return config;
+    };
+    let Some(lints) = workspace.get("lints") else {
+        return config;
+    };
+    let Some(lints_table) = lints.as_table() else {
+        return config;
+    };
+
+    if let Some(ignore) = lints_table.get("ignore") {
+        if let Some(paths) = ignore.get("paths").and_then(toml::Value::as_array) {
+            for p in paths {
+                if let Some(s) = p.as_str() {
+                    config.ignore_paths.push(s.to_string());
+                }
+            }
+        }
+    }
+
+    for (key, value) in lints_table {
+        if key == "ignore" {
+            continue;
+        }
+        if let Some(s) = value.as_str() {
+            if s == "allow" {
+                config.rule_overrides.insert(key.clone(), RuleOverride::Allow);
+            } else if let Some(severity) = Severity::from_str_config(s) {
+                config.rule_overrides.insert(key.clone(), RuleOverride::Level(severity));
+            }
+        } else if let Some(table) = value.as_table() {
+            let level = table
+                .get("level")
+                .and_then(toml::Value::as_str)
+                .and_then(Severity::from_str_config);
+            let ignore: Vec<String> =
+                table.get("ignore").and_then(toml::Value::as_array).map_or_else(Vec::new, |arr| {
+                    arr.iter().filter_map(toml::Value::as_str).map(String::from).collect()
+                });
+            let options: BTreeMap<String, toml::Value> = table
+                .iter()
+                .filter(|(k, _)| *k != "level" && *k != "ignore")
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            if level.is_some() || !ignore.is_empty() || !options.is_empty() {
+                config
+                    .rule_overrides
+                    .insert(key.clone(), RuleOverride::Detailed { level, ignore, options });
+            }
+        }
+    }
+
+    config
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,96 +298,134 @@ mod tests {
     }
 }
 
-/// Load `[workspace.lints]` configuration from `<dir>/aipm.toml`, falling back to defaults.
-pub fn load_from_dir(dir: &std::path::Path) -> Config {
-    let manifest_path = dir.join("aipm.toml");
-    let content = match std::fs::read_to_string(&manifest_path) {
-        Ok(c) => c,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            tracing::debug!(path = %manifest_path.display(), "no aipm.toml found, using default lint config");
-            return Config::default();
-        },
-        Err(e) => {
-            tracing::warn!(
-                path = %manifest_path.display(),
-                error = %e,
-                "failed to read aipm.toml, using default lint config"
-            );
-            return Config::default();
-        },
-    };
-    let manifest = match toml::from_str::<toml::Value>(&content) {
-        Ok(m) => m,
-        Err(e) => {
-            tracing::warn!(
-                path = %manifest_path.display(),
-                error = %e,
-                "failed to parse aipm.toml, using default lint config"
-            );
-            return Config::default();
-        },
-    };
+#[cfg(test)]
+mod load_config_tests {
+    use super::*;
 
-    let mut config = Config::default();
-
-    let Some(workspace) = manifest.get("workspace") else {
-        return config;
-    };
-    let Some(lints) = workspace.get("lints") else {
-        return config;
-    };
-    let Some(lints_table) = lints.as_table() else {
-        return config;
-    };
-
-    // Parse global ignore paths
-    if let Some(ignore) = lints_table.get("ignore") {
-        if let Some(paths) = ignore.get("paths").and_then(toml::Value::as_array) {
-            for p in paths {
-                if let Some(s) = p.as_str() {
-                    config.ignore_paths.push(s.to_string());
-                }
-            }
-        }
+    #[test]
+    fn load_from_str_returns_default_for_invalid_toml() {
+        let config = load_from_str("{{not valid toml");
+        assert!(config.rule_overrides.is_empty());
+        assert!(config.ignore_paths.is_empty());
     }
 
-    // Parse per-rule overrides
-    for (key, value) in lints_table {
-        if key == "ignore" {
-            continue;
-        }
-        if let Some(s) = value.as_str() {
-            if s == "allow" {
-                config.rule_overrides.insert(key.clone(), RuleOverride::Allow);
-            } else if let Some(severity) = crate::lint::Severity::from_str_config(s) {
-                config.rule_overrides.insert(key.clone(), RuleOverride::Level(severity));
-            }
-        } else if let Some(table) = value.as_table() {
-            let level = table
-                .get("level")
-                .and_then(toml::Value::as_str)
-                .and_then(crate::lint::Severity::from_str_config);
-            let ignore: Vec<String> =
-                table.get("ignore").and_then(toml::Value::as_array).map_or_else(Vec::new, |arr| {
-                    arr.iter().filter_map(toml::Value::as_str).map(String::from).collect()
-                });
-
-            let options: std::collections::BTreeMap<String, toml::Value> = table
-                .iter()
-                .filter(|(k, _)| *k != "level" && *k != "ignore")
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect();
-            // Record Detailed when there is anything meaningful: a level override,
-            // ignore paths, or custom option keys.  This allows users to configure
-            // per-rule options (e.g. `lines`, `characters`) without being forced to
-            // also specify a `level`.
-            if level.is_some() || !ignore.is_empty() || !options.is_empty() {
-                config
-                    .rule_overrides
-                    .insert(key.clone(), RuleOverride::Detailed { level, ignore, options });
-            }
-        }
+    #[test]
+    fn load_from_str_returns_default_when_no_workspace() {
+        let config = load_from_str("[package]\nname = \"test\"\n");
+        assert!(config.rule_overrides.is_empty());
     }
 
-    config
+    #[test]
+    fn load_from_str_returns_default_when_no_lints() {
+        let config = load_from_str("[workspace]\nmembers = []\n");
+        assert!(config.rule_overrides.is_empty());
+    }
+
+    #[test]
+    fn load_from_str_returns_default_when_lints_not_a_table() {
+        let config = load_from_str("[workspace]\nlints = 42\n");
+        assert!(config.rule_overrides.is_empty());
+    }
+
+    #[test]
+    fn load_from_str_parses_allow_rule() {
+        let toml = "[workspace.lints]\n\"skill/oversized\" = \"allow\"\n";
+        let config = load_from_str(toml);
+        assert!(config.is_suppressed("skill/oversized"));
+    }
+
+    #[test]
+    fn load_from_str_parses_severity_level() {
+        let toml = "[workspace.lints]\n\"skill/missing-name\" = \"error\"\n";
+        let config = load_from_str(toml);
+        assert_eq!(config.severity_override("skill/missing-name"), Some(Severity::Error));
+    }
+
+    #[test]
+    fn load_from_str_parses_detailed_override() {
+        let toml = r#"
+[workspace.lints."instructions/oversized"]
+level = "warn"
+ignore = ["examples/**"]
+lines = 200
+"#;
+        let config = load_from_str(toml);
+        assert_eq!(config.severity_override("instructions/oversized"), Some(Severity::Warning));
+        assert_eq!(config.rule_ignore_paths("instructions/oversized"), &["examples/**"]);
+        assert_eq!(
+            config.rule_options("instructions/oversized").get("lines"),
+            Some(&toml::Value::Integer(200))
+        );
+    }
+
+    #[test]
+    fn load_from_str_parses_ignore_paths() {
+        let toml = "[workspace.lints.ignore]\npaths = [\"vendor/**\"]\n";
+        let config = load_from_str(toml);
+        assert_eq!(config.ignore_paths, vec!["vendor/**"]);
+    }
+
+    #[test]
+    fn load_from_str_skips_unknown_string_values() {
+        let toml = "[workspace.lints]\n\"skill/oversized\" = \"banana\"\n";
+        let config = load_from_str(toml);
+        assert!(config.rule_overrides.is_empty());
+    }
+
+    #[test]
+    fn load_from_str_skips_non_string_entries_in_ignore_paths() {
+        let toml = "[workspace.lints.ignore]\npaths = [42, \"valid/**\"]\n";
+        let config = load_from_str(toml);
+        assert_eq!(config.ignore_paths, vec!["valid/**"]);
+    }
+
+    #[test]
+    fn load_from_str_empty_table_rule_produces_no_override() {
+        let toml = "[workspace.lints.\"skill/empty\"]\n";
+        let config = load_from_str(toml);
+        assert!(config.rule_overrides.is_empty());
+    }
+
+    #[test]
+    fn load_from_str_non_string_non_table_value_ignored() {
+        let toml = "[workspace.lints]\n\"skill/oversized\" = 42\n";
+        let config = load_from_str(toml);
+        assert!(config.rule_overrides.is_empty());
+    }
+
+    #[test]
+    fn load_from_str_ignore_without_paths_key() {
+        let toml = "[workspace.lints.ignore]\nfoo = \"bar\"\n";
+        let config = load_from_str(toml);
+        assert!(config.ignore_paths.is_empty());
+    }
+
+    #[test]
+    fn load_from_str_detailed_without_level_uses_ignore_only() {
+        let toml = r#"
+[workspace.lints."plugin/broken-paths"]
+ignore = ["vendor/**"]
+"#;
+        let config = load_from_str(toml);
+        assert_eq!(config.severity_override("plugin/broken-paths"), None);
+        assert_eq!(config.rule_ignore_paths("plugin/broken-paths"), &["vendor/**"]);
+    }
+
+    #[test]
+    fn load_missing_dir_returns_default() {
+        let config = load(std::path::Path::new("/nonexistent/path/to/nowhere"));
+        assert!(config.rule_overrides.is_empty());
+    }
+
+    #[test]
+    fn load_reads_file_from_disk() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            tmp.path().join("aipm.toml"),
+            "[workspace.lints]\n\"skill/oversized\" = \"allow\"\n",
+        )
+        .expect("write aipm.toml");
+        let config = load(tmp.path());
+        assert!(config.is_suppressed("skill/oversized"));
+    }
 }
