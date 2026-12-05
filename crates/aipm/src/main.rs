@@ -921,7 +921,7 @@ fn cmd_lint(
 }
 
 pub(crate) fn load_lint_config(dir: &Path) -> libaipm::lint::config::Config {
-    libaipm::lint::config::load_from_dir(dir)
+    libaipm::lint::config::load(dir)
 }
 
 /// Build the sources list shown in the scan summary.
