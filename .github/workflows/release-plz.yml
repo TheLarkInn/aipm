@@ -36,13 +36,24 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
 
       - name: Enable auto-merge on release PRs
-        if: steps.release_plz.outputs.prs_created != '[]'
+        if: steps.release_plz.outputs.prs_created == 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
-          PRS_CREATED: ${{ steps.release_plz.outputs.prs_created }}
+          PRS: ${{ steps.release_plz.outputs.prs }}
         run: |
-          echo "$PRS_CREATED" | jq -r '.[].number' | while read -r pr; do
-            gh pr merge "$pr" --auto --squash
+          set -euo pipefail
+          pr_numbers=$(jq -r '.[].number' <<< "$PRS")
+          test -n "$pr_numbers"
+          mapfile -t prs <<< "$pr_numbers"
+          for pr in "${prs[@]}"; do
+            if ! gh pr merge "$pr" --auto --squash; then
+              state=$(gh pr view "$pr" --json mergeStateStatus --jq .mergeStateStatus)
+              if [ "$state" = "CLEAN" ]; then
+                gh pr merge "$pr" --squash
+              else
+                exit 1
+              fi
+            fi
           done
 
   # Job 2: Publish to crates.io + create git tag when release-plz bumped versions.
