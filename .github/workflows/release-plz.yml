@@ -42,7 +42,9 @@ jobs:
           PRS: ${{ steps.release_plz.outputs.prs }}
         run: |
           set -euo pipefail
-          mapfile -t prs < <(jq -r '.[].number' <<< "$PRS")
+          pr_numbers=$(jq -r '.[].number' <<< "$PRS")
+          test -n "$pr_numbers"
+          mapfile -t prs <<< "$pr_numbers"
           for pr in "${prs[@]}"; do
             if ! gh pr merge "$pr" --auto --squash; then
               state=$(gh pr view "$pr" --json mergeStateStatus --jq .mergeStateStatus)
