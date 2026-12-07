@@ -33,7 +33,7 @@ dependencies = [
 
 [[package]]
 name = "aipm"
-version = "0.25.1"
+version = "0.26.0"
 dependencies = [
  "assert_cmd",
  "clap",
@@ -1332,7 +1332,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "libaipm"
-version = "0.25.1"
+version = "0.26.0"
 dependencies = [
  "annotate-snippets",
  "anstyle",
@@ -1369,7 +1369,7 @@ dependencies = [
 
 [[package]]
 name = "libaipm-engine-spec"
-version = "0.25.1"
+version = "0.26.0"
 dependencies = [
  "bitflags 2.13.2",
  "jsonschema",
