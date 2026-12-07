@@ -36,12 +36,12 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
 
       - name: Enable auto-merge on release PRs
-        if: steps.release_plz.outputs.prs_created != '[]'
+        if: steps.release_plz.outputs.prs != '[]'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PLZ_TOKEN }}
-          PRS_CREATED: ${{ steps.release_plz.outputs.prs_created }}
+          PRS: ${{ steps.release_plz.outputs.prs }}
         run: |
-          echo "$PRS_CREATED" | jq -r '.[].number' | while read -r pr; do
+          echo "$PRS" | jq -r '.[].number' | while read -r pr; do
             gh pr merge "$pr" --auto --squash
           done
 
