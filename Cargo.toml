@@ -168,10 +168,14 @@ exit                      = "deny"
 opt-level = 0
 debug = 0
 
-# Compile all third-party crates at opt-level 1 so C-heavy deps (libgit2,
+# Compile third-party crates at opt-level 1 so C-heavy deps (libgit2,
 # ring, etc.) cache better after the first build and link faster.
 [profile.dev.package."*"]
 opt-level = 1
+
+# Both syn majors run only at build time; skip optimizing them in dev builds.
+[profile.dev.package.syn]
+opt-level = 0
 
 # Keep all workspace crates in fast, zero-opt debug mode.
 [profile.dev.package.libaipm]
