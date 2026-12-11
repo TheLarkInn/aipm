@@ -177,6 +177,10 @@ opt-level = 1
 [profile.dev.package.syn]
 opt-level = 0
 
+# Schema validation only runs during code generation and tests.
+[profile.dev.package.jsonschema]
+opt-level = 0
+
 # Keep all workspace crates in fast, zero-opt debug mode.
 [profile.dev.package.libaipm]
 opt-level = 0
