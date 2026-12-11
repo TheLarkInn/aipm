@@ -1,7 +1,7 @@
 {
   "$schema": "../../../schemas/engine-api.schema.json",
   "meta_schema_version": "2.0.0",
-  "generated_at": "2026-11-10T17:50:00Z",
+  "generated_at": "2026-12-08T17:50:00Z",
   "engines": [
     {
       "name": "claude",
@@ -15,8 +15,8 @@
     }
   ],
   "versions": {
-    "claude": "2.1.322",
-    "copilot": "1.0.109"
+    "claude": "2.1.337",
+    "copilot": "1.0.122"
   },
   "apis": {
     "claude": {
