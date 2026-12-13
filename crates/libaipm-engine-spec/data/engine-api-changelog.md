@@ -2,6 +2,14 @@
 
 <!-- Entries are prepended (newest first). -->
 
+## 2026-12-08 — claude v2.1.337
+
+No API changes detected. Version bumped from 2.1.322; the tool set in `sdk-tools.d.ts` is unchanged (differences are interface-vs-tool naming only).
+
+## 2026-12-08 — copilot v1.0.122
+
+No API changes detected. Version bumped from 1.0.109; package remains a native binary with no JS bundle, so the catalog is unchanged.
+
 ## 2026-11-10 — claude v2.1.322
 
 | Field | Change |
