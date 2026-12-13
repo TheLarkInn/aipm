@@ -13,7 +13,9 @@ timeout-minutes: 45
 
 permissions: read-all
 
-network: defaults
+network:
+  # Daily QA runs separately from Copilot coding agent setup and needs Cargo registry access.
+  allowed: [defaults, rust]
 
 safe-outputs:
   mentions: false
