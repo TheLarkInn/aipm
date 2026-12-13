@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-13
+
+### Testing
+- Fix stale lint_config_severity_override assertion ([#7169](https://github.com/TheLarkInn/aipm/pull/7169)) (2b727aa)
+
 ## [0.26.0] - 2026-12-07
 
 ### Bug Fixes
