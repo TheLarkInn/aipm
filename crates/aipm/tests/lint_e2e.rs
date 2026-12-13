@@ -397,10 +397,11 @@ fn lint_config_severity_override() {
     .unwrap();
 
     aipm()
-        .args(["lint", tmp.path().to_str().unwrap()])
+        .args(["lint", "--reporter", "ai"])
+        .arg(tmp.path())
         .assert()
-        .failure()
-        .stdout(predicate::str::contains("error[skill/missing-description]"));
+        .code(1)
+        .stdout(predicate::str::contains("error skill/missing-description at "));
 }
 
 // =========================================================================
