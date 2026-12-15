@@ -2,6 +2,18 @@
 
 <!-- Entries are prepended (newest first). -->
 
+## 2026-12-15 — claude v2.1.347
+
+| Field | Change |
+|-------|--------|
+| `tool_calls` | **Changed** — `SendFeedback` and `ClaudeDesign` no longer appear in `sdk-tools.d.ts`; marked deprecated. No tools added. |
+
+Version bumped from 2.1.322. Only the published tool-input type definitions were analyzed (native binary not decompiled).
+
+## 2026-12-15 — copilot v1.0.127
+
+Version bumped from 1.0.109. Package is a native binary with no JS bundle; no API changes extracted (catalog unchanged).
+
 ## 2026-11-10 — claude v2.1.322
 
 | Field | Change |
