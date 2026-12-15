@@ -1,7 +1,7 @@
 {
   "$schema": "../../../schemas/engine-api.schema.json",
   "meta_schema_version": "2.0.0",
-  "generated_at": "2026-11-10T17:50:00Z",
+  "generated_at": "2026-12-15T17:50:00Z",
   "engines": [
     {
       "name": "claude",
@@ -15,8 +15,8 @@
     }
   ],
   "versions": {
-    "claude": "2.1.322",
-    "copilot": "1.0.109"
+    "claude": "2.1.347",
+    "copilot": "1.0.127"
   },
   "apis": {
     "claude": {
@@ -236,16 +236,16 @@
           "aliases": [
             "SendFeedbackInput"
           ],
-          "deprecated": false,
-          "notes": "Added in sdk-tools.d.ts as of 2.1.322"
+          "deprecated": true,
+          "notes": "Present in sdk-tools.d.ts at 2.1.322; absent from 2.1.347 sdk-tools.d.ts (possibly removed)."
         },
         {
           "name": "ClaudeDesign",
           "aliases": [
             "ClaudeDesignInput"
           ],
-          "deprecated": false,
-          "notes": "Added in sdk-tools.d.ts as of 2.1.322"
+          "deprecated": true,
+          "notes": "Present in sdk-tools.d.ts at 2.1.322; absent from 2.1.347 sdk-tools.d.ts (possibly removed)."
         },
         {
           "name": "Projects",
