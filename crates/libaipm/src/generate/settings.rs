@@ -225,7 +225,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn add_known_marketplace_local_source_type() {
         let mut settings = serde_json::json!({});
         let changed = add_known_marketplace(&mut settings, "copilot-mp", "local");
@@ -249,6 +248,7 @@ mod tests {
         );
     }
 
+    #[test]
     fn add_known_marketplace_skips_duplicate() {
         let mut settings = serde_json::json!({
             "extraKnownMarketplaces": {
