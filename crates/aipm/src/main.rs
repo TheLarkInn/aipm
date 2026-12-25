@@ -236,14 +236,13 @@ enum Commands {
         subcommand: MakeSubcommand,
     },
 
-    /// Author commands for plugin packages.
-
     /// Validate and publish a plugin package.
     Publish {
         /// Project directory.
         #[arg(default_value = ".")]
         dir: PathBuf,
     },
+    /// Author commands for plugin packages.
     Pack {
         #[command(subcommand)]
         subcommand: PackSubcommand,
