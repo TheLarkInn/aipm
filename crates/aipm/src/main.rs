@@ -1117,11 +1117,7 @@ fn cmd_migrate(
         true
     } else {
         let interactive = std::io::stdin().is_terminal();
-        if interactive {
-            wizard_tty::resolve_migrate_cleanup(interactive, &result)?
-        } else {
-            false
-        }
+        interactive && wizard_tty::resolve_migrate_cleanup(interactive, &result)?
     };
 
     if should_clean {
